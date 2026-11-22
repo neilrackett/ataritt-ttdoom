@@ -17,7 +17,7 @@ Welcome to TTDOOM: full screen, full colour DOOM on the Atari TT or Falcon, with
 
 ## Installation
 
-- Download `TTDOOM.TOS` and `DOOM1.WAD` from the [releases page](https://neilrackett.com/atarist/ataritt-doom).
+- Download `TTDOOM.TOS` and `DOOM1.WAD` from the [releases page](https://neilrackett.com/atarist/ataritt-ttdoom).
 - Copy them to your hard drive.
 - Run `TTDOOM.TOS`.
 
