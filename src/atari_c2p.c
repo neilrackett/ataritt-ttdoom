@@ -7435,6 +7435,14 @@ static void c2p_screen_midrez(unsigned char *out, const unsigned char *in);
 static void c2p_screen_hirez(unsigned char *out, const unsigned char *in);
 static void c2p_screen_8bpp(unsigned char *out, const unsigned char *in);
 static void c2p8_box(unsigned char *out, const unsigned char *in, short in_pitch, short pixels, short rows);
+static void c2p8_rows(unsigned char *page, const unsigned char *in, short in_pitch, short y, short x, short pixels, short rows, boolean pairs);
+// TTDOOM at 200 lines (make LINES=200): rows in fives (c2p8_rows)
+#if defined(TTDOOM) && SCREENHEIGHT == 200
+#define C2P8_FIVES 1
+static void c2p8_init_rows(int falcon);
+#else
+#define C2P8_FIVES 0
+#endif
 static void c2p8_320x2(unsigned char *out, const unsigned char *in, unsigned short pixels);
 static void c2p8_320x4(unsigned char *out, const unsigned char *in, unsigned short pixels);
 static void c2p8_320x8(unsigned char *out, const unsigned char *in, unsigned short pixels);
@@ -7501,9 +7509,8 @@ static void c2p_statusbar_hirez(unsigned char *out, const unsigned char *in, sho
 static void c2p_rect_8bpp(unsigned char *out, const unsigned char *in, short y_begin, short y_end, short x_begin, short x_end)
 {
     // 8 planes: one byte per pixel across a 16-pixel group
-    out += y_begin * c2p8_stride + x_begin;
-    in += y_begin * SCREENWIDTH + x_begin;
-    c2p8_box(out, in, SCREENWIDTH, x_end - x_begin, y_end - y_begin);
+    c2p8_rows(out, in + y_begin * SCREENWIDTH + x_begin, SCREENWIDTH,
+              y_begin, x_begin, x_end - x_begin, y_end - y_begin, false);
 }
 
 void init_c2p_table()
@@ -7665,6 +7672,9 @@ void init_c2p_8bpp(unsigned short stride, int falcon)
 {
     c2p8_stride = stride;
     c2p8_two_lines = !falcon;
+#if C2P8_FIVES
+    c2p8_init_rows(falcon);
+#endif
     c2p_screen_drawfunc = c2p_screen_8bpp;
     c2p_statusbar_drawfunc = c2p_rect_8bpp;
     if (falcon)
@@ -8060,58 +8070,67 @@ void C2P8B_CDECL c2p8_box2(const unsigned char *src, long src_pitch, unsigned ch
 #define C2P8B_STR2(x) #x
 #define C2P8B_STR(x) C2P8B_STR2(x)
 #define C2P8B_SYM(name) C2P8B_STR(__USER_LABEL_PREFIX__) name
-#define C2P8B_FUNC(name, G, DSTEP2, A2SET, A2FIX, DRAIN) \
+// FR is the frame's size (32, or more where the first group's stores, of
+// nothing, reach further than the 16 bytes of scratch); the arguments are
+// at FR+48 on. The range checked to fit the cache ends at the row's end
+// code (C1A, normally) or just after the group loop (C1B, for a loop whose
+// row end may spill out of the cache: it runs once a row).
+#define C2P8B_FUNCX(name, FR, G, DSTEP2, A2SET, A2FIX, DRAIN, C1A, C1B) \
     "	.even\n" \
     "	.globl	" C2P8B_SYM(name) "\n" \
     C2P8B_SYM(name) ":\n" \
     "	movem.l	%d2-%d7/%a2-%a6,-(%sp)\n" \
-    "	lea	-32(%sp),%sp\n" \
+    "	lea	-" FR "(%sp),%sp\n" \
     "	move.l	#0x0F0F0F0F,%d4\n" \
     "	move.l	#0x00FF00FF,%d5\n" \
-    "	move.l	96(%sp),%d7\n" \
+    "	move.l	" FR "+64(%sp),%d7\n" \
     "	lsl.l	#4,%d7\n" \
-    "	move.l	84(%sp),%d0\n" \
+    "	move.l	" FR "+52(%sp),%d0\n" \
     "	sub.l	%d7,%d0\n" \
     "	move.l	%d0,16(%sp)\n" \
-    "	move.l	92(%sp),%d0\n" \
+    "	move.l	" FR "+60(%sp),%d0\n" \
     DSTEP2 \
     "	sub.l	%d7,%d0\n" \
     "	move.l	%d0,20(%sp)\n" \
     "	lea	16(%sp),%a1\n" \
-    "	move.l	88(%sp),%d0\n" \
+    "	move.l	" FR "+56(%sp),%d0\n" \
     "	sub.l	%a1,%d0\n" \
     "	move.l	%d0,24(%sp)\n" \
-    "	move.l	96(%sp),%d0\n" \
+    "	move.l	" FR "+64(%sp),%d0\n" \
     "	subq.l	#2,%d0\n" \
     "	bpl.s	5f\n" \
     "	moveq	#0,%d0\n" \
     "	bra.s	6f\n" \
     "5:	or.l	#0xFFFF0000,%d0\n" \
     "6:	move.l	%d0,28(%sp)\n" \
-    "	move.l	80(%sp),%a0\n" \
+    "	move.l	" FR "+48(%sp),%a0\n" \
     "	move.l	%sp,%a1\n" \
     A2SET \
     "	moveq	#0,%d6\n" \
     C2P8B_SYM(name) "_cache0:\n" \
     "1:\n" G \
     "	dbra	%d6,1b\n" \
+    C1B \
     "	tst.l	%d6\n" \
     "	bmi.s	4f\n" \
     "	adda.l	24(%sp),%a1\n" \
     A2FIX \
     "	move.l	28(%sp),%d6\n" \
     "	bne.w	1b\n" \
-    "4:	subq.l	#1,100(%sp)\n" \
+    "4:	subq.l	#1," FR "+68(%sp)\n" \
     "	beq.s	9f\n" \
     "	adda.l	16(%sp),%a0\n" \
     "	move.l	20(%sp),24(%sp)\n" \
     "	moveq	#0,%d6\n" \
     "	bra.w	1b\n" \
-    C2P8B_SYM(name) "_cache1:\n" \
+    C1A \
     "9:\n" DRAIN \
-    "	lea	32(%sp),%sp\n" \
+    "	lea	" FR "(%sp),%sp\n" \
     "	movem.l	(%sp)+,%d2-%d7/%a2-%a6\n" \
     "	rts\n"
+#define C2P8B_FUNC(name, G, DSTEP2, A2SET, A2FIX, DRAIN) \
+    C2P8B_FUNCX(name, "32", G, DSTEP2, A2SET, A2FIX, DRAIN, \
+                C2P8B_SYM(name) "_cache1:\n", "")
 
 __asm__(
     "	.text\n"
@@ -8224,6 +8243,189 @@ static void c2p8_pairbox(unsigned char *out, const unsigned char *in, short in_p
         c2p8_pairbox2(in, in_pitch, out, c2p8_stride / 2, groups, rows);
     else
         c2p8_pairbox1(in, in_pitch, out, c2p8_stride, groups, rows);
+}
+
+#if C2P8_FIVES
+// TTDOOM at 320x200 (make LINES=200): DOS's 200 lines filled a 4:3 screen,
+// so here they fill the 240-line picture. Rows go in fives, each five on 12
+// TT Low scanlines (2, 3, 2, 3, 2) or 6 Falcon lines (1, 1, 2, 1, 1), and
+// c2p8_rows converts a box as five boxes, one for each row of a five: their
+// rows five apart in the source and a five's scanlines apart in the page.
+// One line a row is c2p8_box1 / c2p8_pairbox1 with that step as the pitch.
+// Two or three lines a row take these, with the step a seventh argument
+// (FR+72) and the dst pitch (FR+60) a scanline. A third line is stored 316
+// bytes past a2 once a2 has moved on: TT Low's 320-byte scanlines, the only
+// screen with three lines a row. The first group's stores (of nothing) then
+// reach 336 bytes up the frame, hence its size. c2p8_box3s's loop and row
+// end come to more than 240 bytes, so only its group loop is checked: the
+// row end may evict a line of it once a row.
+void C2P8B_CDECL c2p8_box2s(const unsigned char *src, long src_pitch, unsigned char *dst, long dst_pitch, long groups, long rows, long row_step);
+void C2P8B_CDECL c2p8_box3s(const unsigned char *src, long src_pitch, unsigned char *dst, long dst_pitch, long groups, long rows, long row_step);
+void C2P8B_CDECL c2p8_pairbox2s(const unsigned char *src, long src_pitch, unsigned char *dst, long dst_pitch, long groups, long rows, long row_step);
+void C2P8B_CDECL c2p8_pairbox3s(const unsigned char *src, long src_pitch, unsigned char *dst, long dst_pitch, long groups, long rows, long row_step);
+
+#define C2P8B_S3(r) "	move.l	" r ",316(%a2)\n"
+#define C2P8B_S23(r) C2P8B_S2(r) C2P8B_S3(r)
+// C2P8P_GROUP with twelve stores: a store waits for the one before, so
+// they go a few instructions apart, the merges and doublings split halfway
+#define C2P8B_MS(sh, back, ra, rb, mask, SA, SB) \
+    "	move.l	" rb ",%d7\n" \
+    "	lsr.l	#" #sh ",%d7\n" \
+    "	eor.l	" ra ",%d7\n" \
+    "	and.l	" mask ",%d7\n" SA \
+    "	eor.l	%d7," ra "\n" \
+    "	" back "\n" \
+    "	eor.l	%d7," rb "\n" SB
+#define C2P8P_DOUBLES(z, b, SA, SB) \
+    "	move.l	" z ",%d7\n" \
+    "	lsr.l	#1,%d7\n" \
+    "	eor.l	" z ",%d7\n" \
+    "	and.l	#0x55555555,%d7\n" SA \
+    "	move.l	" z "," b "\n" \
+    "	eor.l	%d7," b "\n" \
+    "	add.l	%d7,%d7\n" \
+    "	eor.l	%d7," z "\n" SB
+#define C2P8P_GROUP3(X1, X2, X3, X4, X5, X6, X7, X8, X9, X10, X11, X12) \
+    "	move.l	(%a0)+,%d0\n" \
+    "	move.l	(%a0)+,%d1\n" \
+    "	move.l	(%a0)+,%d2\n" \
+    "	move.l	(%a0)+,%d3\n" \
+    "	eor.l	%d0,%d2\n" \
+    "	and.l	%d5,%d2\n" \
+    "	eor.l	%d2,%d0\n" X1 \
+    "	eor.l	%d1,%d3\n" \
+    "	and.l	%d5,%d3\n" \
+    "	eor.l	%d3,%d1\n" X2 \
+    C2P8B_MS(4, "lsl.l	#4,%d7", "%d0", "%d1", "%d4", X3, X4) \
+    C2P8B_MS(1, "add.l	%d7,%d7", "%d0", "%d1", "#0x55555555", X5, X6) \
+    C2P8B_W("%d0", "%d1") X7 \
+    C2P8B_MS(2, "lsl.l	#2,%d7", "%d0", "%d1", "#0x33333333", X8, X9) \
+    C2P8P_DOUBLES("%d0", "%d2", X10, X11) \
+    C2P8P_DOUBLES("%d1", "%d3", "", X12) \
+    "	move.l	%d1,%a3\n" \
+    "	move.l	%d0,%a4\n" \
+    "	move.l	%d3,%a5\n" \
+    "	move.l	%d2,%a6\n"
+#define C2P8B_DRAIN2 \
+    C2P8B_S1("%a3") C2P8B_S2("%a3") C2P8B_S1("%a4") C2P8B_S2("%a4") \
+    C2P8B_S1("%a5") C2P8B_S2("%a5") C2P8B_S1("%a6") C2P8B_S2("%a6")
+#define C2P8B_DRAIN3 \
+    C2P8B_S1("%a3") C2P8B_S23("%a3") C2P8B_S1("%a4") C2P8B_S23("%a4") \
+    C2P8B_S1("%a5") C2P8B_S23("%a5") C2P8B_S1("%a6") C2P8B_S23("%a6")
+
+__asm__(
+    "	.text\n"
+    C2P8B_FUNC("c2p8_box2s",
+               C2P8B_GROUP(C2P8B_S1("%a3"), C2P8B_S2("%a3"),
+                           C2P8B_S1("%a4"), C2P8B_S2("%a4"),
+                           C2P8B_S1("%a5"), C2P8B_S2("%a5"),
+                           C2P8B_S1("%a6"), C2P8B_S2("%a6")),
+               "	move.l	32+72(%sp),%d0\n",
+               "	move.l	%sp,%a2\n",
+               "	move.l	%a1,%a2\n	adda.l	32+60(%sp),%a2\n",
+               C2P8B_DRAIN2)
+    C2P8B_FUNCX("c2p8_box3s", "336",
+               C2P8B_GROUP(C2P8B_S1("%a3"), C2P8B_S23("%a3"),
+                           C2P8B_S1("%a4"), C2P8B_S23("%a4"),
+                           C2P8B_S1("%a5"), C2P8B_S23("%a5"),
+                           C2P8B_S1("%a6"), C2P8B_S23("%a6")),
+               "	move.l	336+72(%sp),%d0\n",
+               "	move.l	%sp,%a2\n",
+               "	move.l	%a1,%a2\n	adda.l	336+60(%sp),%a2\n",
+               C2P8B_DRAIN3,
+               "", C2P8B_SYM("c2p8_box3s") "_cache1:\n")
+    C2P8B_FUNC("c2p8_pairbox2s",
+               C2P8P_GROUP(C2P8B_S1("%a3"), C2P8B_S2("%a3"),
+                           C2P8B_S1("%a4"), C2P8B_S2("%a4"),
+                           C2P8B_S1("%a5"), C2P8B_S2("%a5"),
+                           C2P8B_S1("%a6"), C2P8B_S2("%a6")),
+               "	move.l	32+72(%sp),%d0\n",
+               "	move.l	%sp,%a2\n",
+               "	move.l	%a1,%a2\n	adda.l	32+60(%sp),%a2\n",
+               C2P8B_DRAIN2)
+    C2P8B_FUNCX("c2p8_pairbox3s", "336",
+               C2P8P_GROUP3(C2P8B_S1("%a3"), C2P8B_S2("%a3"), C2P8B_S3("%a3"),
+                            C2P8B_S1("%a4"), C2P8B_S2("%a4"), C2P8B_S3("%a4"),
+                            C2P8B_S1("%a5"), C2P8B_S2("%a5"), C2P8B_S3("%a5"),
+                            C2P8B_S1("%a6"), C2P8B_S2("%a6"), C2P8B_S3("%a6")),
+               "	move.l	336+72(%sp),%d0\n",
+               "	move.l	%sp,%a2\n",
+               "	move.l	%a1,%a2\n	adda.l	336+60(%sp),%a2\n",
+               C2P8B_DRAIN3,
+               C2P8B_SYM("c2p8_pairbox3s") "_cache1:\n", ""));
+
+// Scanlines for each row of a five, and each row's offset in a five
+static const unsigned char c2p8_lines_tt[5] = { 2, 3, 2, 3, 2 };
+static const unsigned char c2p8_lines_falcon[5] = { 1, 1, 2, 1, 1 };
+static const unsigned char *c2p8_lines5;
+static long c2p8_ofs5[5];
+static long c2p8_scan;      // bytes a scanline
+static long c2p8_five;      // bytes a five of rows
+
+static void c2p8_init_rows(int falcon)
+{
+    long ofs = 0;
+
+    c2p8_lines5 = falcon ? c2p8_lines_falcon : c2p8_lines_tt;
+    c2p8_scan = falcon ? c2p8_stride : c2p8_stride / 2;
+    for (int i = 0; i < 5; i++)
+    {
+        c2p8_ofs5[i] = ofs;
+        ofs += c2p8_lines5[i] * c2p8_scan;
+    }
+    c2p8_five = ofs;
+}
+#endif
+
+// Rows y to y+rows-1 of the picture, from column x, pixels wide (whole
+// 16-pixel groups): in is the box's first pixel, rows in_pitch bytes apart,
+// page the picture's first byte. pairs: the rows are in pixel pairs
+// (c2p8_pairbox).
+static void c2p8_rows(unsigned char *page, const unsigned char *in, short in_pitch, short y, short x, short pixels, short rows, boolean pairs)
+{
+#if C2P8_FIVES
+    long groups = pixels >> 4;
+
+    if (groups <= 0 || rows <= 0)
+        return;
+    for (short j = 0; j < 5 && j < rows; j++)
+    {
+        short r = y + j, k = r % 5;
+        long n = (rows - j + 4) / 5;
+        unsigned char *out = page + (r / 5) * c2p8_five + c2p8_ofs5[k] + x;
+        const unsigned char *src = in + j * in_pitch;
+        long src_pitch = 5L * in_pitch;
+
+        switch (c2p8_lines5[k])
+        {
+        case 1:
+            if (pairs)
+                c2p8_pairbox1(src, src_pitch, out, c2p8_five, groups, n);
+            else
+                c2p8_box1(src, src_pitch, out, c2p8_five, groups, n);
+            break;
+        case 2:
+            if (pairs)
+                c2p8_pairbox2s(src, src_pitch, out, c2p8_scan, groups, n, c2p8_five);
+            else
+                c2p8_box2s(src, src_pitch, out, c2p8_scan, groups, n, c2p8_five);
+            break;
+        default:
+            if (pairs)
+                c2p8_pairbox3s(src, src_pitch, out, c2p8_scan, groups, n, c2p8_five);
+            else
+                c2p8_box3s(src, src_pitch, out, c2p8_scan, groups, n, c2p8_five);
+            break;
+        }
+    }
+#else
+    unsigned char *out = page + y * c2p8_stride + x;
+
+    if (pairs)
+        c2p8_pairbox(out, in, in_pitch, pixels, rows);
+    else
+        c2p8_box(out, in, in_pitch, pixels, rows);
+#endif
 }
 
 static void c2p_2x_lorez(register unsigned char *out, const unsigned char *in, unsigned short pixels, unsigned long table[][4])
@@ -8639,7 +8841,7 @@ void draw_palette_table(unsigned char *st_screen)
         if (is8bit)
         {
             // The same buf on 8 rows
-            c2p8_box(st_screen + c2p8_stride * (32 + y), buf, 0, 128 + 16, 8);
+            c2p8_rows(st_screen, buf, 0, 32 + y, 0, 128 + 16, 8, false);
         }
         else if (res == 0)
         {
@@ -8793,11 +8995,10 @@ static void c2p8_view_rows(unsigned char *out, const unsigned char *in, short y0
         dy1 = y1;
     if (dy1 <= dy0)
         dy0 = dy1 = y1;
-    out += x0;
     in += x0;
-    c2p8_pairbox(out + y0 * c2p8_stride, in + y0 * SCREENWIDTH, SCREENWIDTH, x1 - x0, dy0 - y0);
-    c2p8_box(out + dy0 * c2p8_stride, in + dy0 * SCREENWIDTH, SCREENWIDTH, x1 - x0, dy1 - dy0);
-    c2p8_pairbox(out + dy1 * c2p8_stride, in + dy1 * SCREENWIDTH, SCREENWIDTH, x1 - x0, y1 - dy1);
+    c2p8_rows(out, in + y0 * SCREENWIDTH, SCREENWIDTH, y0, x0, x1 - x0, dy0 - y0, true);
+    c2p8_rows(out, in + dy0 * SCREENWIDTH, SCREENWIDTH, dy0, x0, x1 - x0, dy1 - dy0, false);
+    c2p8_rows(out, in + dy1 * SCREENWIDTH, SCREENWIDTH, dy1, x0, x1 - x0, y1 - dy1, true);
 }
 
 // A shrunk view (sizes 6-9): converts the view and whatever else changed in
@@ -8827,13 +9028,11 @@ static void c2p_view_8bpp(unsigned char *out, const unsigned char *in, short spl
 
     // Lines with the same span go as one box. In low detail the view's
     // lines outside the dirty box go in pairs (c2p8_pairbox).
-    unsigned char *box_out = out;
-    const unsigned char *box_in = in;
-    short box_x0 = 0, box_x1 = 0, box_rows = 0;
+    short box_y = 0, box_x0 = 0, box_x1 = 0, box_rows = 0;
     boolean box_pairs = false;
     boolean pairs = c2p8_pairs();
 
-    for (short line = 0; line < splitline; line++, out += c2p8_stride, in += SCREENWIDTH)
+    for (short line = 0; line < splitline; line++)
     {
         short x0 = SCREENWIDTH, x1 = 0;
         boolean line_pairs = false;
@@ -8859,26 +9058,24 @@ static void c2p_view_8bpp(unsigned char *out, const unsigned char *in, short spl
             box_rows++;
             continue;
         }
-        if (box_pairs)
-            c2p8_pairbox(box_out + box_x0, box_in + box_x0, SCREENWIDTH, box_x1 - box_x0, box_rows);
-        else
-            c2p8_box(box_out + box_x0, box_in + box_x0, SCREENWIDTH, box_x1 - box_x0, box_rows);
-        box_out = out;
-        box_in = in;
+        c2p8_rows(out, in + box_y * SCREENWIDTH + box_x0, SCREENWIDTH,
+                  box_y, box_x0, box_x1 - box_x0, box_rows, box_pairs);
+        box_y = line;
         box_x0 = x0;
         box_x1 = x1;
         box_pairs = line_pairs;
         box_rows = 1;
     }
-    if (box_pairs)
-        c2p8_pairbox(box_out + box_x0, box_in + box_x0, SCREENWIDTH, box_x1 - box_x0, box_rows);
-    else
-        c2p8_box(box_out + box_x0, box_in + box_x0, SCREENWIDTH, box_x1 - box_x0, box_rows);
+    c2p8_rows(out, in + box_y * SCREENWIDTH + box_x0, SCREENWIDTH,
+              box_y, box_x0, box_x1 - box_x0, box_rows, box_pairs);
 }
 #endif
 
 static void c2p_screen_8bpp(unsigned char *out, const unsigned char *in)
 {
+#if C2P8_FIVES
+    unsigned char *page = out;
+#endif
     boolean zoom_allowed = gamestate == GS_LEVEL && !menuactive && !inhelpscreens && !automapactive;
     short splitline = !zoom_allowed || viewheight == SCREENHEIGHT ? SCREENHEIGHT : SCREENHEIGHT - 32;
 
@@ -8910,7 +9107,11 @@ static void c2p_screen_8bpp(unsigned char *out, const unsigned char *in)
         {
             for (short x = 0; x < SCREENWIDTH / 2; x++)
                 wide[x] = src[x] * 0x0101;
+#if C2P8_FIVES
+            c2p8_rows(page, (const unsigned char *)wide, 0, line, 0, SCREENWIDTH, 2, false);
+#else
             c2p8_line2(out, (const unsigned char *)wide, SCREENWIDTH);
+#endif
         }
     }
     else
@@ -8922,7 +9123,11 @@ static void c2p_screen_8bpp(unsigned char *out, const unsigned char *in)
         {
             for (short x = 0; x < SCREENWIDTH / 4; x++)
                 wide[x] = src[x] * 0x01010101UL;
+#if C2P8_FIVES
+            c2p8_rows(page, (const unsigned char *)wide, 0, line, 0, SCREENWIDTH, 4, false);
+#else
             c2p8_line4(out, (const unsigned char *)wide, SCREENWIDTH);
+#endif
         }
     }
 }

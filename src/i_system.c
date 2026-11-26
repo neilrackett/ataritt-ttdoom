@@ -68,10 +68,12 @@ static long old_super_stack = 0;
 // without it, the renderer's byte writes that miss the data cache don't
 // evict colormap and texture lines (0.5% under Hatari). Both caches are
 // cleared at each change, so nothing cached in user mode goes stale.
-// -cacr <hex> sets another value (bits $3111) for measuring on a real TT:
-// Hatari charges 2 clocks a long for the rest of a burst fill, where a
-// 68030 can take 1, and runs 10% faster with data bursts off (0111), which
-// a real TT-RAM may well not. I_Quit / I_Error put the old value back.
+// No data burst fills ($0111): a real TT ran demo3 in the same time with
+// them as without (182.2 and 182.1 ms a frame), but Hatari charges 2 clocks
+// a long for the rest of a burst fill, where a 68030 can take 1, and runs
+// TTDOOM 9% faster without them. Instruction bursts stay: no real TT has
+// been timed without those. -cacr <hex> sets another value (bits $3111),
+// e.g. 1111 for data bursts too. I_Quit / I_Error put the old value back.
 #define CACR_EI		0x0001	// instruction cache on
 #define CACR_CI		0x0008	// clear the instruction cache
 #define CACR_IBE	0x0010	// instruction burst fills
@@ -103,7 +105,7 @@ static void I_InitCaches (void)
     if (Getcookie (C__CPU, &cpu) != C_FOUND || cpu != 30)
 	return;
     old_cacr = I_GetCacr ();
-    cacr = CACR_EI | CACR_IBE | CACR_ED | CACR_DBE;
+    cacr = CACR_EI | CACR_IBE | CACR_ED;
     p = M_CheckParm ("-cacr");
     if (p && p < myargc - 1)
 	cacr = strtol (myargv[p+1], NULL, 16) & 0x3111;

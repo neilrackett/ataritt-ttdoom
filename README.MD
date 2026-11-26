@@ -61,6 +61,9 @@ git submodule update --init src/atarist-sfp004 lib/xpad
 stcmd make
 ```
 
+`stcmd make ttdoom LINES=200` builds `dist/200/TTDOOM.TOS`, which draws
+320x200 as DOS did instead of 320x240 and is about 12% faster.
+
 ## Benchmark
 
 - Rename `TTDOOM.TOS` to `TTDOOM.TTP`

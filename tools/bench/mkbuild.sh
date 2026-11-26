@@ -16,12 +16,13 @@
 # gcc 4.6.4; with it, LTO=1, FASTCALL=1 and PGO=gen|use go to the Makefile
 # too (PGO: pgo.sh; PGO=use PROFILE=tools/pgo/profile builds with the
 # profile in git, as the release does).
+# LINES=200 builds TTDOOM at 320x200 (the Makefile's LINES).
 set -eo pipefail
 LABEL=$1
 SRC=${2:-}
 TARGET=${3:-ttdoom}
 TOOLCHAIN=${TOOLCHAIN:-mint}
-MAKEVARS="TOOLCHAIN=$TOOLCHAIN${LTO:+ LTO=$LTO}${FASTCALL:+ FASTCALL=$FASTCALL}${PGO:+ PGO=$PGO}${PROFILE:+ PROFILE=$PROFILE}"
+MAKEVARS="TOOLCHAIN=$TOOLCHAIN${LTO:+ LTO=$LTO}${FASTCALL:+ FASTCALL=$FASTCALL}${PGO:+ PGO=$PGO}${PROFILE:+ PROFILE=$PROFILE}${LINES:+ LINES=$LINES}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 BENCH=${BENCH:-$REPO/tmp/bench}
@@ -48,6 +49,9 @@ if [ "$TOOLCHAIN" != mint ]; then
   [ "${LTO:-}" = 1 ] && DIST=$DIST-lto
   [ "${FASTCALL:-}" = 1 ] && DIST=$DIST-fastcall
   [ -n "${PGO:-}" ] && DIST=$DIST-pgo
+fi
+if [ "${LINES:-240}" = 200 ]; then
+  if [ "$DIST" = dist ]; then DIST=dist/200; else DIST=$DIST-200; fi
 fi
 stcmd make "$TARGET" $MAKEVARS > "$BENCH/build_$LABEL.log" 2>&1 || { tail -30 "$BENCH/build_$LABEL.log"; exit 1; }
 cp "$DIST/$OUT" "$BENCH/bin/$LABEL.TOS"

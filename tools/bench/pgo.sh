@@ -24,21 +24,27 @@
 # (make ttdoom TOOLCHAIN=mintelf LTO=1 PGO=use PROFILE=tools/pgo/profile).
 # Commit it with the source it was recorded from.
 #
-# LTO=1 by default (LTO=0 for PGO alone); FASTCALL=1 as the Makefile takes
-# it. Needs gcc 13 in the toolkit image (STCMD_IMAGE_TAG picks another).
+# LTO=1 by default (LTO=0 for PGO alone); FASTCALL=1 and LINES=200 as the
+# Makefile takes them (with LINES=200 the --dist profile goes to
+# tools/pgo/profile-200). Needs gcc 13 in the toolkit image
+# (STCMD_IMAGE_TAG picks another).
 set -eo pipefail
 LABEL=$1; shift
 RUNS=${*:-demo1:low demo1:high demo2:low demo2:high}
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 BENCH=${BENCH:-$REPO/tmp/bench}
-export TOOLCHAIN=mintelf LTO=${LTO:-1} FASTCALL=${FASTCALL:-0} STCMD_NO_TTY=1 STCMD_QUIET=1
-MAKEVARS="TOOLCHAIN=mintelf LTO=$LTO FASTCALL=$FASTCALL"
+export TOOLCHAIN=mintelf LTO=${LTO:-1} FASTCALL=${FASTCALL:-0} LINES=${LINES:-240} STCMD_NO_TTY=1 STCMD_QUIET=1
+MAKEVARS="TOOLCHAIN=mintelf LTO=$LTO FASTCALL=$FASTCALL LINES=$LINES"
+# Training runs at the default clock (the counts are the same at any)
+unset CLOCK
 # The Makefile's folders for this build (VARIANT)
 V=mintelf
 [ "$LTO" = 1 ] && V=$V-lto
 [ "$FASTCALL" = 1 ] && V=$V-fastcall
 V=$V-pgo
+PROFDIR=tools/pgo/profile
+if [ "$LINES" = 200 ]; then V=$V-200; PROFDIR=$PROFDIR-200; fi
 mkdir -p "$BENCH/bin"
 
 # 1. The profiling build, as $BENCH/bin/$GEN.TOS for run.sh
@@ -81,10 +87,10 @@ if [ "$LABEL" = --dist ]; then
   stcmd make ttdoom $MAKEVARS PGO=use > "$BENCH/build_dist.log" 2>&1 \
     || { tail -30 "$BENCH/build_dist.log"; exit 1; }
   echo "built $T/dist/$V/TTDOOM.TOS"
-  if [ "$V" = mintelf-lto-pgo ]; then
-    rm -rf tools/pgo/profile; mkdir -p tools/pgo/profile
-    cp build/$V/*.gcda tools/pgo/profile/
-    echo "profile in tools/pgo/profile ($(ls tools/pgo/profile | wc -l | tr -d ' ') files)"
+  if [ "$LTO" = 1 ] && [ "$FASTCALL" != 1 ]; then
+    rm -rf "$PROFDIR"; mkdir -p "$PROFDIR"
+    cp build/$V/*.gcda "$PROFDIR/"
+    echo "profile in $PROFDIR ($(ls "$PROFDIR" | wc -l | tr -d ' ') files)"
   fi
 else
   stcmd make ttdoom $MAKEVARS PGO=use > "$BENCH/build_$LABEL.log" 2>&1 \

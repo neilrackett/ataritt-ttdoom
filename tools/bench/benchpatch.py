@@ -30,8 +30,9 @@
 # - -noblit (TTDOOM): no C2P and no page flip (id parsed it "for
 #   comparative timing purposes" and never used it): a run without it, less
 #   one with it, is what the C2P costs.
-# - -benchshot N (repeatable): screens[0] at gametic N to SN.RAW (320x240
-#   palette indices) and the TT Low page it was converted to, to PN.RAW
+# - -benchshot N (repeatable): screens[0] at gametic N to SN.RAW (320x240,
+#   or 320x200 with LINES=200, palette indices) and the TT Low page it was
+#   converted to (all 480 scanlines), to PN.RAW
 #   (shots.py and pagecheck.py compare them).
 # - -mixtest: the 68020 asm mixer against a copy of the C mixer, on random
 #   channel states (MIXTEST, the number of mismatches).
@@ -221,7 +222,7 @@ s = s.replace(old, """        {
                     f = fopen (name, "wb");
                     if (f)
                     {
-                        fwrite (st_screen, 1, 640L * SCREENHEIGHT, f);
+                        fwrite (st_screen, 1, 640L * 240, f);
                         fclose (f);
                     }
                 }
@@ -322,7 +323,8 @@ s = s.replace("    D_DoomMain (); ", """    {
 assert "bench_mixtest ()" in s
 p.write_text(s)
 
-# -c2ptest: c2p8_pairbox1/2 against c2p8_box1/2 on random paired rows
+# -c2ptest: c2p8_pairbox1/2 against c2p8_box1/2 on random paired rows;
+# at 200 lines (LINES=200) also the two- and three-line boxes
 p = root / "src/atari_c2p.c"
 s = p.read_text()
 # (only in trees that have the pair C2P)
@@ -360,6 +362,42 @@ void bench_c2ptest(void)
                 if (memcmp(a, b, sizeof a) && bad++ < 5)
                     fprintf(stderr, "C2PTEST box1 bad t %d groups %d rows %d\\n", t, widths[w], rows);
             }
+#if C2P8_FIVES
+    // 200 lines: two and three scanlines a row, rows ROWSTEP apart,
+    // against c2p8_box1 a line at a time
+    {
+#define ROWSTEP 1000
+        static unsigned char c[6 * ROWSTEP + 64], d[6 * ROWSTEP + 64];
+        int lines, pair;
+        for (t = 0; t < 20; t++)
+            for (w = 0; w < 5; w++)
+                for (rows = 1; rows <= 6; rows++)
+                    for (lines = 2; lines <= 3; lines++)
+                        for (pair = 0; pair <= 1; pair++)
+                        {
+                            int row, l;
+                            for (i = 0; i < 6 * SCREENWIDTH; i += 2)
+                            {
+                                r = r * 1103515245 + 12345;
+                                src[i] = r >> 16;
+                                src[i + 1] = pair ? src[i] : (r >> 8);
+                            }
+                            memset(c, 0x5a, sizeof c);
+                            memset(d, 0x5a, sizeof d);
+                            for (row = 0; row < rows; row++)
+                                for (l = 0; l < lines; l++)
+                                    c2p8_box1(src + row * SCREENWIDTH, SCREENWIDTH, c + row * ROWSTEP + l * 320, 320, widths[w], 1);
+                            if (lines == 2)
+                                (pair ? c2p8_pairbox2s : c2p8_box2s)(src, SCREENWIDTH, d, 320, widths[w], rows, ROWSTEP);
+                            else
+                                (pair ? c2p8_pairbox3s : c2p8_box3s)(src, SCREENWIDTH, d, 320, widths[w], rows, ROWSTEP);
+                            runs++;
+                            if (memcmp(c, d, sizeof c) && bad++ < 5)
+                                fprintf(stderr, "C2PTEST %s%ds bad t %d groups %d rows %d\\n", pair ? "pairbox" : "box", lines, t, widths[w], rows);
+                        }
+#undef ROWSTEP
+    }
+#endif
     fprintf(stderr, "C2PTEST done, %d runs, %d mismatches\\n", runs, bad);
 }
 #endif

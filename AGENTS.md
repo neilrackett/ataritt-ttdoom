@@ -273,6 +273,8 @@ make stdoom           # dist/STDOOM.TOS
 make ttdoom           # dist/TTDOOM.TOS
 make ttdoom TOOLCHAIN=mintelf  # dist/mintelf/TTDOOM.TOS, built with gcc 13
 make ttdoom TOOLCHAIN=mintelf LTO=1  # dist/mintelf-lto/TTDOOM.TOS
+make ttdoom LINES=200 # dist/200/TTDOOM.TOS: 320x200 as DOS drew it, faster
+LINES=200 tools/bench/pgo.sh --dist  # dist/mintelf-lto-pgo-200, tools/pgo/profile-200
 tools/bench/pgo.sh LABEL       # gcc 13 + LTO + PGO, tmp/bench/bin/LABEL.TOS
 tools/bench/pgo.sh --dist      # the same from this tree: dist/mintelf-lto-pgo/TTDOOM.TOS
 make clean            # build/ and those programs (the WADs in dist/ stay)
@@ -309,6 +311,9 @@ which differ from link to link. A function whose code has changed since
 the recording is compiled without its profile (`-Wno-coverage-mismatch`),
 so **record it again after changing hot code, and commit it with that
 code**: PGO is worth 4-5% on a real TT, 3-4% under Hatari.
+`tools/pgo/profile-200` is the same for the 200-line build
+(`LINES=200 pgo.sh --dist`, `PROFILE=tools/pgo/profile-200`), which the
+workflow doesn't build.
 
 The toolkit image is `neilrackett/atarist-toolkit-docker-x86_64:mintelf`
 (`DOCKER_ACCOUNT` and the installer's tag argument), until upstream's has
@@ -401,6 +406,34 @@ Anything that reads or publishes Xpad: read
   `skytexturemid` are id's 100 again.
   Status-bar Y positions use `ST_YOFS()`. At 200 all of this reduces to the
   original code (ST renderer verified identical by disassembly).
+- **200 lines (`make ttdoom LINES=200`):** the same program with
+  `SCREENHEIGHT=200` draws 320x200 as DOS did (id's renderer, art and
+  status bar, nothing stretched) on the same 240-line picture, as DOS's
+  200 lines filled a 4:3 screen. The C2P spreads the rows in fives: 12 TT
+  Low scanlines a five (2, 3, 2, 3, 2), or 6 Falcon lines (1, 1, 2, 1, 1)
+  (`c2p8_rows`, `C2P8_FIVES`). A box goes as five boxes, one for each row
+  of a five, their rows five apart in the source and a five's scanlines
+  apart on the page: `c2p8_box1`/`c2p8_pairbox1` with that as the pitch
+  for one line a row, `c2p8_box2s`/`c2p8_pairbox2s` and
+  `c2p8_box3s`/`c2p8_pairbox3s` (the row step a seventh argument) for two
+  and three. A third line is stored 316 bytes past `a2` (TT Low's 320-byte
+  lines), so their frame is 336 bytes (the first group's stores of
+  nothing); `c2p8_pairbox3s` spreads its 12 stores a few instructions apart
+  (15.2 -> 13.9 ms at 16 MHz), and `c2p8_box3s`'s row end spills past 240
+  bytes, so only its group loop is checked. A sixth fewer rows to draw and
+  convert: under Hatari at 16 MHz (`CLOCK=16`), gcc 13 + LTO + PGO, moved
+  onto a long, size 10, low detail, whole demos, `-timedemo demo3
+  -nosound` (the README's benchmark) 7.16 -> 8.08 fps, with sound 7.02 ->
+  7.91, demo1 7.09 -> 8.00, demo2 7.25 -> 8.22 (with the `$1111` caches
+  6.53 -> 7.35); a 600-tic frame (demo3, `$1111`) 172.8 -> 152.5 ms, its
+  C2P 42.5 -> 36.2; real play at full speed (`$1111`) 3.18 -> 3.62 fps
+  (demo3), 4.11 -> 4.73 (demo1). The look is DOS's: rows 2 or 3 scanlines tall
+  (at 240 the 3D view's are 2 and the art's 2 or 4) and the status bar
+  DOS's 32/200 of the height. Its own folders (`build/200`, `dist/200`)
+  and profile (`tools/pgo/profile-200`). Demo hashes and fuzz streams are
+  the 240-line build's; `-c2ptest` checks the new boxes against
+  `c2p8_box1`, and `pagecheck.py` every scanline. Not run on a Falcon (no
+  512K EmuTOS here: Hatari refuses the 256K one for a Falcon).
 - **Double buffering:** `atari_vmode.c` allocates two ST-RAM pages;
   `I_FinishUpdate` draws into `atari_vmode_draw_page()` and flips with
   `atari_vmode_show_page()` (writes `$FF8201/03`, latched at the next frame).
@@ -507,12 +540,14 @@ Anything that reads or publishes Xpad: read
   runaway check's bound was `sizeof(sndbuffers)`, a pointer's 4 bytes, so
   every VBL restarted the DMA and mixed a buffer: 60 a second on a TT for
   49 played, a fifth of every sound cut. 2.9 -> 1.5 ms a frame.
-- **Caches:** `I_Init` (supervisor) sets CACR to `$1111` on a 68030
-  (TOS 3.06 boots with `$3111`): both caches and burst fills, no write
-  allocate, which only matters for user mode, and the game runs in
-  supervisor mode; both caches are cleared at each change and the old
-  value is restored at exit. `-cacr <hex>` overrides it (see Hatari's
-  burst timing below).
+- **Caches:** `I_Init` (supervisor) sets CACR to `$0111` on a 68030
+  (TOS 3.06 boots with `$3111`): both caches, instruction burst fills, no
+  data burst fills (a real TT runs the same without them, Hatari 9%
+  faster: see Hatari's burst timing below) and no write allocate, which
+  only matters for user mode, and the game runs in supervisor mode; both
+  caches are cleared at each change and the old value is restored at
+  exit. `-cacr <hex>` overrides it. Until 2026-11-25 it was `$1111`, data
+  bursts and all: every Hatari figure here from before then is with them.
 - **Line of sight (game logic, exact):** `P_LookForPlayers` tests the
   player's angle and distance before `P_CheckSight` (id did it after:
   either failing skips the player, and the sight check only bumps
@@ -719,6 +754,11 @@ self-tests. The TT is the target: TOS 3.06, `--machine tt --mmu off
 --monitor vga --memsize 2 --ttram 4 --addr24 off --cpu-exact on
 --data-cache on`. Emulated time ignores host load, so `--fast-forward on`
 and up to six parallel runs are fine.
+`CLOCK=16` runs the TT at 16 MHz (`--cpuclock 16`): Hatari counts the
+same cycles, so every time doubles, which comes close to a real TT
+(demo3 low 172.8 ms against 175.8 on Neil's TT, both with data bursts).
+`HATARIOPTS` adds Hatari options and `DBGIN` gives its debugger commands,
+e.g. to stop and dump the registers and stack at a bus error.
 
 - **Profiles:** `run.sh LABEL MODE prof` breaks on the first demo tic to
   start Hatari's profiler and on `I_Error` (the result) to save it and
@@ -727,9 +767,12 @@ and up to six parallel runs are fine.
   through the FIFO alone and the host's reaction time cuts off the first
   few hundred tics.)
 - **Renderer checks:** `-benchshot N` writes `screens[0]` (`SN.RAW`) and
-  the converted page (`PN.RAW`); `shots.py WAD runA runB out` compares two
-  builds' frames (PNG and a difference image), `pagecheck.py` decodes the
-  pages against the frames (C2P).
+  the converted page (`PN.RAW`, all 480 scanlines); `shots.py WAD runA
+  runB out` compares two builds' frames (PNG and a difference image),
+  `pagecheck.py DIR [WAD]` decodes every scanline of the pages against the
+  rows of the frames they show (C2P, 240 or 200 lines), and with the WAD
+  writes each page as `PN.png`. Not for zoomed sizes (3-5), whose page is
+  a magnified part of the frame.
 - **Game logic:** demos 1-3, low or `nodraw`, must print the same BENCH
   STATE hash as the baseline (demo1 `81c05110`, demo2 `a689a893`, demo3
   `c3d20ea1` with DOOM1.WAD 1.9). `-benchtics N` ends a demo at tic N
@@ -988,7 +1031,54 @@ The first round, BENCH.TOS in TT-RAM, so the zone was 1.83 MB:
 - **Load alignment costs 2.5 times what Hatari shows**: 2.6% (PGO) and
   8.1% (gcc 4.6.4) against 1.0% and 3.3%.
 - **Data bursts:** `-cacr 0111` changes nothing on a TT, where Hatari runs
-  9% faster. The default stays `1111`.
+  9% faster. The default was `1111` then, and is `0111` since 2026-11-25
+  (see "Towards 7 fps").
+
+### Towards 7 fps on a TT (2026-11-25)
+
+The goal: over 7 fps under Hatari at 16 MHz (`CLOCK=16`, a real TT's
+speed), size 10, the README's benchmark (`-timedemo demo3 -nosound`, the
+whole demo), as little change to the picture as possible. gcc 13 + LTO +
+PGO, low detail, moved onto a long; 6.53 fps to begin with (153.1 ms a
+frame), 6.39 with sound.
+
+- **Data bursts off, now the default (`$0111`, `I_InitCaches`):** the
+  picture is untouched and a real TT runs the same (182.2 and 182.1 ms),
+  but Hatari charges for burst fills: the README's benchmark 6.53 -> 7.16
+  fps, and every whole demo over 7 with sound too (demo1 7.09, demo2 7.25,
+  demo3 7.02). Hatari only charges them with its data cache emulated
+  (`--data-cache on`, as `run.sh` runs): with it off both values give 7.05
+  fps. (`--cpu-exact off` gives 1.31 fps either way: no use for timing.)
+  Instruction bursts off as well (`-cacr 0101`) are worth another 4%
+  under Hatari (a 600-tic demo3: 172.8 ms, 157.5 for `0111`, 151.1 for
+  `0101`), but no real TT has been timed without them, and with 17-29%
+  i-cache misses in the BSP code they might cost one: not adopted.
+- **200 lines (`LINES=200`, above):** another 12-13% (8.08 fps), for DOS's
+  vertical resolution: an option, not the default.
+- **Sound:** 4 ms a frame (168.8 ms without). It is mixed at 12.5 kHz
+  already, and the mixer packs left and right into one word: mono would
+  save little.
+- **The C2P** was 42.5 ms (`-noblit`: 130.3). The 200-line build's 480
+  scanlines cost more stores than its 400-line trial (153.2 ms showing 400
+  of 480 lines), most of it won back by spreading the stores.
+- **Real play at 7 fps is out of reach:** at 7 fps a frame takes 5 tics
+  of game logic (11.2 ms each), leaving about 87 ms to draw, half what it
+  takes; at 200 lines real play is 3.6-4.7 fps.
+- **Vertical pairs for magnified wall columns** (a texel two rows or
+  more: sub-texel): the low-detail column loop would go from 10
+  instructions a pair to 8, for perhaps 2 ms. Not built.
+- **Sizes 3-5 (zoomed)** are no faster than size 10 in either build: the
+  zoom path converts its lines at full resolution (C2P8_MERGE_FN).
+- **An unexplained crash:** one whole run of demo3 on a 200-line build
+  (of about 40 across the builds above) stopped with a bus error in
+  `P_CheckSight` (the reject matrix read through a garbage `subsector`);
+  the same program and arguments ran the demo to the end every other
+  time, with identical realtics, and nothing has happened in the 18 whole
+  demos run since with Hatari's debugger set to stop at a bus or address
+  error (`HATARIOPTS="--debug-except bus,address,autostart"`,
+  `DBGIN=<file>` of debugger commands, e.g. `r`, `d pc-64`, `m sp 512`,
+  `q`). Hatari is otherwise deterministic here, so suspect something
+  outside the program, but catch it that way if it recurs.
 
 ### Possible follow-ups (TTDOOM)
 

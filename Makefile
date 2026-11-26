@@ -9,6 +9,10 @@
 #   make ttdoom TOOLCHAIN=mintelf
 #                     dist/mintelf/TTDOOM.TOS, built with gcc 13; add LTO=1
 #                     for link-time optimisation (dist/mintelf-lto)
+#   make ttdoom LINES=200
+#                     dist/200/TTDOOM.TOS: 320x200, as DOS drew it, on the
+#                     same 240-line picture; faster (dist/VARIANT-200 with
+#                     another toolchain)
 #   tools/bench/pgo.sh --dist
 #                     dist/mintelf-lto-pgo/TTDOOM.TOS: gcc 13, LTO and
 #                     profile-guided optimisation (PGO=gen, then PGO=use),
@@ -80,7 +84,7 @@ CFLAGS=-O3 -Wall -DNORMALUNIX -DLINUX -D__BIG_ENDIAN__ -DUSEASM $(FASTCALLFLAG) 
 # runs on a Falcon without an FPU (Doom's renderer is fixed-point anyway).
 # No frame pointer: gcc otherwise gives every function a link/unlk, the
 # per-column and per-span drawers included, and a6 is one more register.
-CFLAGSTT=$(CFLAGS) -m68020-60 -msoft-float -fomit-frame-pointer -DTTDOOM -DSCREENHEIGHT=240 $(OPTFLAGS)
+CFLAGSTT=$(CFLAGS) -m68020-60 -msoft-float -fomit-frame-pointer -DTTDOOM -DSCREENHEIGHT=$(LINES) $(OPTFLAGS)
 
 vpath %.c $(SRC) $(SRC)/atarist-sfp004 $(XPAD)
 vpath %.S $(SRC)
@@ -122,6 +126,20 @@ endif
 ifeq ($(PGO),use)
 OPTFLAGS+=-fprofile-use -fno-profile-values -fprofile-correction -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch
 endif
+endif
+
+# LINES=200: TTDOOM draws 320x200, as DOS did, rather than 320x240, and
+# the C2P spreads the 200 rows over the same 240-line picture, as DOS's
+# filled a 4:3 screen (atari_c2p.c, c2p8_rows): a sixth fewer rows to
+# draw and convert. Its own folders, build/200 and dist/200 (or
+# build/VARIANT-200 and dist/VARIANT-200).
+LINES=240
+ifneq ($(filter-out 200 240,$(LINES)),)
+$(error LINES is 240 or 200)
+endif
+ifeq ($(LINES),200)
+OBJDIR:=$(if $(VARIANT),build/$(VARIANT)-200,build/200)
+DISTDIR:=$(if $(VARIANT),dist/$(VARIANT)-200,dist/200)
 endif
 
 EXT=.TOS

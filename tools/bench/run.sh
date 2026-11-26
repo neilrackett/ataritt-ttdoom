@@ -23,9 +23,14 @@
 #            -benchtics N)
 #   RAWARGS  the whole command line instead (fuzz.sh)
 #   SIZE     the view size (screenblocks, default 10)
+#   CLOCK    the TT's CPU clock in MHz (--cpuclock: 32 by default; 16
+#            comes close to a real TT's speed)
 #   PACE     play: the tic clock's speed in percent (190: Hatari's TT runs
 #            TTDOOM about 1.9 times as fast as a real one)
 #   TAG      a suffix for the run's folder, to tell parallel runs apart
+#   HATARIOPTS more Hatari options (e.g. --debug-except bus)
+#   DBGIN    a file of debugger commands, read if the debugger is entered
+#            (e.g. at a bus error: r, d pc, m sp 256, q)
 #   HATARI   the emulator (default: hatari on the PATH, else the Mac app)
 #   BENCH    the work folder (default tmp/bench)
 #
@@ -72,7 +77,8 @@ printf '%s\n' "$ARGS" > "$R/hd/ARGS.TXT"
 : > "$R/hatari.cfg"
 case $MACHINE in
   tt)     MACH="--tos $REPO/tmp/tos/tos306uk.img --machine tt --mmu off --monitor vga
-            --memsize 2 --ttram 4 --addr24 off --cpu-exact on --data-cache on" ;;
+            --memsize 2 --ttram 4 --addr24 off --cpu-exact on --data-cache on
+            ${CLOCK:+--cpuclock $CLOCK}" ;;
   falcon) MACH="--tos ${ETOS512:-$REPO/tmp/tos/etos512uk.img} --machine falcon --mmu off
             --fpu none --monitor ${MON:-vga} --memsize 14 --dsp none" ;;
   ste)    MACH="--tos $REPO/tmp/tos/tos162uk.img --machine ste --memsize 4" ;;
@@ -82,7 +88,8 @@ LOG=$R/log
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$HATARI" --configfile "$R/hatari.cfg" \
   $MACH --fast-forward on --confirm-quit false --fast-boot on --sound 44100 \
   --statusbar off --alert-level fatal --conout 2 --cmd-fifo "$FIFO" \
-  --harddrive "$R/hd" --auto "C:\\$PROG" > "$LOG" 2>&1 &
+  --harddrive "$R/hd" --auto "C:\\$PROG" ${HATARIOPTS:-} \
+  < "${DBGIN:-/dev/null}" > "$LOG" 2>&1 &
 HPID=$!
 for i in $(seq 1 50); do [ -p "$FIFO" ] && break; sleep 0.2; done
 waitfor() {
@@ -103,7 +110,10 @@ if [ -n "$PROF" ]; then
   echo "hatari-debug symbols prg" > "$FIFO"
   # a.out C symbols have a leading underscore, ELF ones (gcc 13) none
   U=_; grep -q " _I_Error$" "$BENCH/nm_$LABEL.txt" || U=
-  echo "hatari-debug b pc = ${U}G_ReadDemoTiccmd :once :quiet :file $R/profon.ini" > "$FIFO"
+  # LTO may inline G_ReadDemoTiccmd: then G_Ticker, its caller
+  START=G_ReadDemoTiccmd
+  grep -q " ${U}$START$" "$BENCH/nm_$LABEL.txt" || START=G_Ticker
+  echo "hatari-debug b pc = ${U}$START :once :quiet :file $R/profon.ini" > "$FIFO"
   echo "hatari-debug b pc = ${U}I_Error :quiet :file $R/prof.ini" > "$FIFO"
   # prof.ini quits Hatari once the profile is out
   for i in $(seq 1 4800); do kill -0 $HPID 2>/dev/null || break; sleep 0.5; done
