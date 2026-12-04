@@ -120,7 +120,10 @@ typedef enum
 #ifndef SCREENHEIGHT
 #define SCREENHEIGHT 200
 #endif
-#if SCREENHEIGHT == 240
+#if SCREENHEIGHT == 240 && defined(VHALF)
+#define YASPECT(x)	((x) * 3 / 5)
+#define YASPECT_INV(x)	((x) * 5 / 3)
+#elif SCREENHEIGHT == 240
 #define YASPECT(x)	((x) * 6 / 5)
 #define YASPECT_INV(x)	((x) * 5 / 6)
 #elif SCREENHEIGHT == 200

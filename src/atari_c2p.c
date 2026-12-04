@@ -8233,6 +8233,65 @@ __asm__(
                C2P8B_S1("%a3") C2P8B_S2("%a3") C2P8B_S1("%a4") C2P8B_S2("%a4")
                C2P8B_S1("%a5") C2P8B_S2("%a5") C2P8B_S1("%a6") C2P8B_S2("%a6")));
 
+#if defined(VHALF) && !C2P8_FIVES
+// PROTOTYPE: four lines a row (TT Low, a half-height view): a1 and a2 two
+// scanlines apart, the lines between them 316 bytes on once they've moved
+void C2P8B_CDECL c2p8_pairbox4(const unsigned char *src, long src_pitch, unsigned char *dst, long dst_pitch, long groups, long rows);
+#define C2P8V_MS(sh, back, ra, rb, mask, SA, SB) \
+    "	move.l	" rb ",%d7\n" \
+    "	lsr.l	#" #sh ",%d7\n" \
+    "	eor.l	" ra ",%d7\n" \
+    "	and.l	" mask ",%d7\n" SA \
+    "	eor.l	%d7," ra "\n" \
+    "	" back "\n" \
+    "	eor.l	%d7," rb "\n" SB
+#define C2P8V_DOUBLES(z, b, SA, SB) \
+    "	move.l	" z ",%d7\n" \
+    "	lsr.l	#1,%d7\n" \
+    "	eor.l	" z ",%d7\n" \
+    "	and.l	#0x55555555,%d7\n" SA \
+    "	move.l	" z "," b "\n" \
+    "	eor.l	%d7," b "\n" \
+    "	add.l	%d7,%d7\n" \
+    "	eor.l	%d7," z "\n" SB
+#define C2P8V_GROUP(X1, X2, X3, X4, X5, X6, X7, X8, X9, X10, X11, X12) \
+    "	move.l	(%a0)+,%d0\n" \
+    "	move.l	(%a0)+,%d1\n" \
+    "	move.l	(%a0)+,%d2\n" \
+    "	move.l	(%a0)+,%d3\n" \
+    "	eor.l	%d0,%d2\n" \
+    "	and.l	%d5,%d2\n" \
+    "	eor.l	%d2,%d0\n" X1 \
+    "	eor.l	%d1,%d3\n" \
+    "	and.l	%d5,%d3\n" \
+    "	eor.l	%d3,%d1\n" X2 \
+    C2P8V_MS(4, "lsl.l	#4,%d7", "%d0", "%d1", "%d4", X3, X4) \
+    C2P8V_MS(1, "add.l	%d7,%d7", "%d0", "%d1", "#0x55555555", X5, X6) \
+    C2P8B_W("%d0", "%d1") X7 \
+    C2P8V_MS(2, "lsl.l	#2,%d7", "%d0", "%d1", "#0x33333333", X8, X9) \
+    C2P8V_DOUBLES("%d0", "%d2", X10, X11) \
+    C2P8V_DOUBLES("%d1", "%d3", "", X12) \
+    "	move.l	%d1,%a3\n" \
+    "	move.l	%d0,%a4\n" \
+    "	move.l	%d3,%a5\n" \
+    "	move.l	%d2,%a6\n"
+#define C2P8V_T1(r) "	move.l	" r ",316(%a1)\n"
+#define C2P8V_T2(r) "	move.l	" r ",316(%a2)\n"
+#define C2P8V_4(r) C2P8B_S1(r) C2P8V_T1(r) C2P8B_S2(r) C2P8V_T2(r)
+__asm__(
+    "	.text\n"
+    C2P8B_FUNCX("c2p8_pairbox4", "336",
+               C2P8V_GROUP(C2P8B_S1("%a3"), C2P8V_T1("%a3"), C2P8B_S2("%a3"), C2P8V_T2("%a3"),
+                           C2P8B_S1("%a4") C2P8V_T1("%a4"), C2P8B_S2("%a4"), C2P8V_T2("%a4"),
+                           C2P8B_S1("%a5") C2P8V_T1("%a5"), C2P8B_S2("%a5") C2P8V_T2("%a5"),
+                           C2P8B_S1("%a6") C2P8V_T1("%a6"), C2P8B_S2("%a6"), C2P8V_T2("%a6")),
+               "	add.l	%d0,%d0\n",
+               "	move.l	%sp,%a2\n",
+               "	move.l	%a1,%a2\n	adda.l	336+60(%sp),%a2\n",
+               C2P8V_4("%a3") C2P8V_4("%a4") C2P8V_4("%a5") C2P8V_4("%a6"),
+               "", C2P8B_SYM("c2p8_pairbox4") "_cache1:\n"));
+#endif
+
 static void c2p8_pairbox(unsigned char *out, const unsigned char *in, short in_pitch, short pixels, short rows)
 {
     short groups = pixels >> 4;
@@ -8996,6 +9055,14 @@ static void c2p8_view_rows(unsigned char *out, const unsigned char *in, short y0
     if (dy1 <= dy0)
         dy0 = dy1 = y1;
     in += x0;
+#ifdef VHALF
+    // PROTOTYPE: even rows only, each to four scanlines (TT)
+    if ((x1 - x0) >> 4)
+        c2p8_pairbox4(in + y0 * SCREENWIDTH, 2 * SCREENWIDTH, out + y0 * c2p8_stride + x0,
+                      c2p8_stride, (x1 - x0) >> 4, (y1 - y0) >> 1);
+    c2p8_rows(out, in + dy0 * SCREENWIDTH, SCREENWIDTH, dy0, x0, x1 - x0, dy1 - dy0, false);
+    return;
+#endif
     c2p8_rows(out, in + y0 * SCREENWIDTH, SCREENWIDTH, y0, x0, x1 - x0, dy0 - y0, true);
     c2p8_rows(out, in + dy0 * SCREENWIDTH, SCREENWIDTH, dy0, x0, x1 - x0, dy1 - dy0, false);
     c2p8_rows(out, in + dy1 * SCREENWIDTH, SCREENWIDTH, dy1, x0, x1 - x0, y1 - dy1, true);

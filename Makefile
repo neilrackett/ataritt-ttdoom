@@ -84,7 +84,8 @@ CFLAGS=-O3 -Wall -DNORMALUNIX -DLINUX -D__BIG_ENDIAN__ -DUSEASM $(FASTCALLFLAG) 
 # runs on a Falcon without an FPU (Doom's renderer is fixed-point anyway).
 # No frame pointer: gcc otherwise gives every function a link/unlk, the
 # per-column and per-span drawers included, and a6 is one more register.
-CFLAGSTT=$(CFLAGS) -m68020-60 -msoft-float -fomit-frame-pointer -DTTDOOM -DSCREENHEIGHT=$(LINES) $(OPTFLAGS)
+comma:=,
+CFLAGSTT=$(CFLAGS) -m68020-60 -msoft-float -fomit-frame-pointer -DTTDOOM -DSCREENHEIGHT=$(LINES) $(OPTFLAGS) $(subst $(comma), ,$(XCFLAGS))
 
 vpath %.c $(SRC) $(SRC)/atarist-sfp004 $(XPAD)
 vpath %.S $(SRC)

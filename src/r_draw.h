@@ -85,6 +85,11 @@ extern byte*		dc_translation;
 // time and then drawn together, so that the 68030's 256-byte instruction
 // cache holds the drawing loop, not the seg loop and the drawer in turn.
 extern byte*		ylookup[SCREENHEIGHT];
+#ifdef VHALF
+#define ROWBYTES	(2*SCREENWIDTH)
+#else
+#define ROWBYTES	SCREENWIDTH
+#endif
 extern int		columnofs[SCREENWIDTH];
 extern short		centery;
 extern unsigned short*	colormaps_w;
@@ -124,7 +129,7 @@ R_SetupColumn
     unsigned	frac = texturemid + (yl - centery) * step;
 
     c->dest = ylookup[yl] + columnofs[low ? x << 1 : x]
-	- (n & 1 ? SCREENWIDTH : 0);
+	- (n & 1 ? ROWBYTES : 0);
     c->source = source;
     c->cmap = low ? (const void *)(colormaps_w + (colormap - colormaps))
 	: (const void *)colormap;

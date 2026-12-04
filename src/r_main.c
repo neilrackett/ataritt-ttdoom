@@ -699,6 +699,10 @@ void R_ExecuteSetViewSize (void)
 	viewheight = (setblocks*(SCREENHEIGHT-32)/10)&~3;
     }
     
+#ifdef VHALF
+    R_InitBuffer (scaledviewwidth, viewheight);
+    viewheight /= 2;
+#endif
     detailshift = setdetail;
     viewwidth = scaledviewwidth>>detailshift;
 	
@@ -723,7 +727,9 @@ void R_ExecuteSetViewSize (void)
 	spanfunc = R_DrawSpanLow;
     }
 
+#ifndef VHALF
     R_InitBuffer (scaledviewwidth, viewheight);
+#endif
 	
     R_InitTextureMapping ();
     

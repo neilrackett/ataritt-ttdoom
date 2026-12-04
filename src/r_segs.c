@@ -43,7 +43,9 @@ rcsid[] = "$Id: r_segs.c,v 1.3 1997/01/29 20:10:19 b1 Exp $";
 // MAXLIGHTSCALE-1. Once a column, so at 240 lines in 16-bit maths: gcc
 // makes x*5/6 a 64-bit muls.l, which a 68060 traps. x*214>>8 is exact
 // below 58, and from 58 the index is MAXLIGHTSCALE-1 anyway.
-#if SCREENHEIGHT == 240
+#if SCREENHEIGHT == 240 && defined(VHALF)
+#define LIGHT_INDEX(x)	((x) >= 29 ? MAXLIGHTSCALE-1 : ((x) * 427) >> 8)
+#elif SCREENHEIGHT == 240
 #define LIGHT_INDEX(x)	((x) >= 58 ? MAXLIGHTSCALE-1 : ((x) * 214) >> 8)
 #else
 #define LIGHT_INDEX(x)	(x)

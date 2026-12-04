@@ -174,7 +174,7 @@ R_DrawColumnRec (const colrec_t* c, const int low)
 	  [pairs] "+d" (pairs)
 	: [src] "a" (c->source), [cmap] "a" (c->cmap),
 	  [step] "d" (c->step), [mask] "d" (127),
-	  [width] "i" (SCREENWIDTH), [low] "i" (low)
+	  [width] "i" (ROWBYTES), [low] "i" (low)
 	: "cc", "memory");
 }
 
@@ -320,7 +320,7 @@ static inline __attribute__((always_inline)) void R_DrawColumnAt (const int low)
         , [step] "d" (fracstep)
         , [zero] "d" (0)
         , [mask] "d" (0xff7f)
-        , [width] "i" (SCREENWIDTH)
+        , [width] "i" (ROWBYTES)
         , [low] "i" (low)
         // clobbers
         : "memory", "cc"
@@ -421,7 +421,7 @@ void R_DrawColumn (void)
 // Spectre/Invisibility.
 //
 #define FUZZTABLE		50 
-#define FUZZOFF	(SCREENWIDTH)
+#define FUZZOFF	(ROWBYTES)
 
 
 short	fuzzoffset[FUZZTABLE] =
@@ -495,7 +495,7 @@ static inline __attribute__((always_inline)) void R_DrawFuzzColumnAt (const int 
 	: [ofs] "+a" (ofs), [dest] "+a" (dest), [texel] "+d" (texel),
 	  [o] "=&d" (o), [count] "+d" (count)
 	: [cmap] "a" (colormaps + 6*256),
-	  [width] "i" (SCREENWIDTH), [low] "i" (low)
+	  [width] "i" (ROWBYTES), [low] "i" (low)
 	: "cc", "memory");
     pos = ofs - fuzzoffsetx;
     while (pos >= FUZZTABLE)
@@ -580,7 +580,7 @@ void R_DrawFuzzColumn (void)
 	if (++fuzzpos_tmp == FUZZTABLE) 
 	    fuzzpos_tmp = 0;
 
-	dest += SCREENWIDTH; 
+	dest += ROWBYTES; 
     } while (count--);
 
     fuzzpos = fuzzpos_tmp; // Copy register back into global
@@ -615,7 +615,7 @@ void R_DrawFuzzColumnLow (void)
 	dest[1] = colormap[dest[1 + ofs]];
 	if (++pos == FUZZTABLE) 
 	    pos = 0;
-	dest += SCREENWIDTH; 
+	dest += ROWBYTES; 
     } while (count--);
     fuzzpos = pos;
 } 
@@ -694,7 +694,7 @@ void R_DrawTranslatedColumn (void)
 	// Thus the "green" ramp of the player 0 sprite
 	//  is mapped to gray, red, black/indigo. 
 	*dest = dc_colormap[dc_translation[dc_source[frac>>FRACBITS]]];
-	dest += SCREENWIDTH;
+	dest += ROWBYTES;
 	
 	frac += fracstep; 
     } while (count--); 
@@ -718,7 +718,7 @@ void R_DrawTranslatedColumnLow (void)
     do 
     {
 	dest[0] = dest[1] = dc_colormap[dc_translation[dc_source[frac>>FRACBITS]]];
-	dest += SCREENWIDTH;
+	dest += ROWBYTES;
 	frac += fracstep; 
     } while (count--); 
 } 
@@ -1108,7 +1108,7 @@ R_InitBuffer
 
     // Preclaculate all row offsets.
     for (i=0 ; i<height ; i++) 
-	ylookup[i] = screens[0] + (i+viewwindowy)*SCREENWIDTH; 
+	ylookup[i] = screens[0] + (i*(ROWBYTES/SCREENWIDTH)+viewwindowy)*SCREENWIDTH; 
 } 
  
  

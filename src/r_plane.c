@@ -274,6 +274,42 @@ R_MapStagedSpansAt (const int low, const int muls64)
     lighttable_t* const	fixedmap = fixedcolormap;
     lighttable_t** const zlight = planezlight;
 
+#ifdef FLATS
+    // PROTOTYPE: untextured floors and ceilings, one texel's colour lit
+    if (low)
+    {
+	const byte	texel = ds_source[32*64+32];
+
+	for (t = stagedspans; t < end; t++)
+	{
+	    const int	y = t->y;
+	    planerow_t* const row = &planerows[y];
+	    unsigned	index;
+	    const lighttable_t* colormap;
+	    unsigned short* d;
+	    unsigned short w;
+	    short	n;
+
+	    if (height != row->height)
+	    {
+		row->height = height;
+		row->distance = SPAN_MUL (height, yslope[y]);
+	    }
+	    index = row->distance >> LIGHTZSHIFT;
+	    if (index >= MAXLIGHTZ)
+		index = MAXLIGHTZ-1;
+	    colormap = fixedmap ? fixedmap : zlight[index];
+	    w = colormap[texel] * 0x101;
+	    d = (unsigned short *)(ylookup[y] + columnofs[t->x1 << 1]);
+	    for (n = t->x2 - t->x1; n >= 0; n--)
+		*d++ = w;
+	}
+	stagedspan = stagedspans;
+	planespan = r;
+	return;
+    }
+#endif
+
     // The rows these spans are on, at this plane's height: a loop of its
     // own, so that the spans' loop is small enough for the instruction
     // cache
