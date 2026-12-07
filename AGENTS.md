@@ -1080,6 +1080,41 @@ frame), 6.39 with sound.
   `q`). Hatari is otherwise deterministic here, so suspect something
   outside the program, but catch it that way if it recurs.
 
+### 12.5 fps: not without changing the look (2026-12-04)
+
+The same benchmark, with 12.5 fps as the goal: 80 ms a frame against
+139.6 (7.16 fps). Stopped there: what reaches it no longer looks like
+Doom, Neil's call. The frame (demo3 low, 16 MHz) is the C2P 41 ms, the
+game logic 10, the drawers' inner loops 46 (columns 24, spans 21) and
+about 40 of set-up a seg, column and sprite and the BSP walk. The game
+logic and that set-up don't shrink with fewer rows. Built as prototypes
+and timed (whole demo3, `-nosound`, size 10, low detail, gcc 13 + LTO +
+PGO; demo hashes unchanged in each), then taken out. The code is on
+branch `prototype-half-height` (`VHALF`, `FLATS`):
+
+|                                      | fps   | `-cacr 0101` |
+| ------------------------------------ | ----- | ------------ |
+| As it is                             | 7.16  | 7.46         |
+| Untextured floors and ceilings       | 7.99  |              |
+| Half-height view                     | 9.84  | 10.37        |
+| Half-height view + untextured floors | 10.59 | 11.24        |
+
+- **Half-height view:** the renderer drew every other row of the 3D view
+  (`ylookup` and the drawers' row step 640 bytes, so 104 rows), with the
+  vertical scale 3/5 of the horizontal (`YASPECT`) and `LIGHT_INDEX` to
+  match. A pair C2P wrote each row to four TT Low scanlines (16 stores a
+  group), so in low detail a view pixel was a 2x2 block. Writing only two
+  of the four was 6 ms a frame cheaper and left gaps.
+- **Untextured floors and ceilings:** each span filled with its flat's
+  middle texel, lit by distance as id's are.
+- **What was left** with both, at 16 MHz: the C2P 23 ms; walls and the BSP
+  walk 30 (`R_StoreWallRange` 12.2, `R_SegMarkTwoSided` 5.5, `R_Subsector`
+  4.7, `R_SegMarkSolid` 2.7, `R_SegTierColumns` 2.5, `R_RenderBSPNode`
+  1.9); column drawing 13, sprites 7.7, the game logic 10.
+- **Estimated, not built:** both with the 200-line layout about 12.4 fps,
+  borderline. A sure 12.5 would need quarter-width columns (80 across)
+  as well.
+
 ### Possible follow-ups (TTDOOM)
 
 - **Time on a real Falcon.** A TT is timed above. A real Falcon refills its
