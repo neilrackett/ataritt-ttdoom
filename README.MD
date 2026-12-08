@@ -27,6 +27,7 @@ Welcome to TTDOOM: full screen, full colour DOOM on the Atari TT or Falcon, with
 - Zoomed mode for higher performance (activate by reducing window size using = key or menu)
 - DMA sound effects
 - YM-2149 music
+- The TT's internal speaker is switched off while you play (back on when you quit), so sound comes from the audio outputs only
 - Network gameplay not supported
 
 ## Controls

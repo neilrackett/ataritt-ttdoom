@@ -103,6 +103,41 @@ void atari_restore_megaste_turbo(void)
     *ctrlb = megaste_ctrl_saved;
 }
 
+/*
+ * The TT's internal speaker: PSG port A (register 14) bit 6, set = off.
+ * Off for the game, back on at exit if it was on. Through the XBIOS, which
+ * changes the port with interrupts masked: TOS's floppy code changes the
+ * drive select bits in the same register from its VBL. Ongibit ORs its
+ * mask into the port, Offgibit ANDs it (MiNTLib names their arguments the
+ * other way round).
+ */
+#define MCH_TT            2      /* _MCH upper word */
+#define PSG_PORT_A        14
+#define PSG_SPEAKER_OFF   0x40
+
+static int tt_speaker_was_on = 0;
+
+void atari_tt_speaker_off(void)
+{
+    long mch_cookie = 0;
+
+    if (C_FOUND != Getcookie(C__MCH, &mch_cookie))
+        return;
+    if ((mch_cookie >> 16) != MCH_TT)
+        return;
+
+    tt_speaker_was_on = !(Giaccess(0, PSG_PORT_A) & PSG_SPEAKER_OFF);
+    Ongibit(PSG_SPEAKER_OFF);
+}
+
+void atari_restore_tt_speaker(void)
+{
+    if (!tt_speaker_was_on)
+        return;
+    tt_speaker_was_on = 0;
+    Offgibit(0xff & ~PSG_SPEAKER_OFF);
+}
+
 // This function is mainly for suppressing mintlib's CPU and FPU detection, but we can also print some 
 void _checkcpu() {
     long cookie = 0;

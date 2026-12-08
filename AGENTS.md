@@ -13,13 +13,23 @@ Objects go in `build/`, programs in `dist/` (which also holds the WADs; `make
 clean` leaves them). Run on the host, the Makefile runs the build in
 atarist-toolkit-docker via `stcmd`.
 
-## STDOOM (ST) — notes
+## Machine set-up (both programs)
 
 - **Mega STE:** `I_Init` switches a Mega STE to 16 MHz + cache
   (`atari_checkcpu.c`; not with `-nomste16`), and `I_Quit`/`I_Error` put
   it back. The register (`$FFFF8E21`) takes the canonical MSTE_CC values
   `$FF`/`$FE`/`$F4` (cache = bit 0): naive `$01`/`$03` writes corrupt the
   must-be-set upper bits and destabilise the machine.
+- **TT speaker:** `I_Init` turns a TT's internal speaker off (PSG port A,
+  register 14, bit 6 set; `atari_tt_speaker_off`), and `I_Quit`/`I_Error`
+  turn it on again if it was on. Through the XBIOS (`Ongibit(0x40)`,
+  `Offgibit(0xbf)`), which masks interrupts round the read-modify-write:
+  TOS's floppy VBL changes the drive bits of the same register. `Ongibit`
+  ORs and `Offgibit` ANDs, whatever MiNTLib calls their arguments. TOS
+  3.06 boots with it on (`$A7`); under Hatari `info ym` shows `$E7` in
+  the game, `$A7` after it (Hatari doesn't emulate the speaker). Other
+  machines are left alone: sources disagree on what the Falcon's bit 6
+  drives (its speaker, or a monitor-jack output), and it is untested.
 - **Supervisor mode:** both programs run the game loop in supervisor mode
   (`I_Init` enters it and stays), so code that may run there must ask
   before calling `Super()` (`SUP_INQUIRE`): `Super(0L)` and `Super(ssp)`

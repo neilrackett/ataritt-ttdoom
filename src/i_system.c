@@ -55,6 +55,8 @@ rcsid[] = "$Id: m_bbox.c,v 1.1 1997/02/03 22:45:10 b1 Exp $";
 
 void atari_enable_megaste_turbo(void);
 void atari_restore_megaste_turbo(void);
+void atari_tt_speaker_off(void);
+void atari_restore_tt_speaker(void);
 
 static long old_super_stack = 0;
 
@@ -245,6 +247,7 @@ void I_Init (void)
         sfp004_arm();
     if (!M_CheckParm("-nomste16"))
         atari_enable_megaste_turbo();
+    atari_tt_speaker_off();
     I_InitCaches();
     I_InitSound();
     I_InitMusic();
@@ -262,6 +265,7 @@ void I_Quit (void)
     M_SaveDefaults ();
     I_ShutdownGraphics();
     atari_restore_megaste_turbo();
+    atari_restore_tt_speaker();
     I_RestoreCaches();
     if (super_enabled && old_super_stack)
         Super((void *)old_super_stack);
@@ -340,6 +344,7 @@ void I_Error (char *error, ...)
     I_ShutdownSound();
     I_ShutdownGraphics();
     atari_restore_megaste_turbo();
+    atari_restore_tt_speaker();
     I_RestoreCaches();
     if (super_enabled && old_super_stack)
         Super((void *)old_super_stack);
