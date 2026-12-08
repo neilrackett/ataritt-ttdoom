@@ -81,6 +81,7 @@ int			showMessages;
 
 // Blocky mode, has default, 0 = high, 1 = normal
 int			detailLevel;		
+int			fastDetail;
 int			screenblocks;		// has default
 
 // temp for screenblocks (0-9)
@@ -944,16 +945,38 @@ void M_Episode(int choice)
 //
 // M_Options
 //
-char    detailNames[2][9]	= {"M_GDHIGH","M_GDLOW"};
 char	msgNames[2][9]		= {"M_MSGOFF","M_MSGON"};
+
+// Each detail level (r_main.c's detaillevels[]) in the menu, as a picture
+// (high and low) or in the menu font, and F5's message
+static const struct
+{
+    char*	patch;
+    char*	name;
+    char*	message;
+} detailmenu[NUMDETAILLEVELS] =
+{
+    { "M_GDHIGH", NULL,      DETAILHI },
+    { "M_GDLOW",  NULL,      DETAILLO },
+    { NULL,       "PLAIN",   DETAILPLAIN },
+    { NULL,       "POTATO",  DETAILPOTATO },
+    { NULL,       "POTATO+", DETAILPOTATOPLAIN },
+    { NULL,       "FLAT",    DETAILFLAT },
+};
 
 
 void M_DrawOptions(void)
 {
+    int		level = M_DetailLevel ();
+
     V_DrawPatchDirect (108,15,0,W_CacheLumpName("M_OPTTTL",PU_CACHE));
 	
-    V_DrawPatchDirect (OptionsDef.x + 175,OptionsDef.y+LINEHEIGHT*detail,0,
-		       W_CacheLumpName(detailNames[detailLevel],PU_CACHE));
+    if (detailmenu[level].patch)
+	V_DrawPatchDirect (OptionsDef.x + 175,OptionsDef.y+LINEHEIGHT*detail,0,
+			   W_CacheLumpName(detailmenu[level].patch,PU_CACHE));
+    else
+	M_WriteText (OptionsDef.x + 175,OptionsDef.y+LINEHEIGHT*detail+3,
+		     detailmenu[level].name);
 
     V_DrawPatchDirect (OptionsDef.x + 120,OptionsDef.y+LINEHEIGHT*messages,0,
 		       W_CacheLumpName(msgNames[showMessages],PU_CACHE));
@@ -1128,18 +1151,40 @@ void M_ChangeSensitivity(int choice)
 
 
 
+static int M_ClampDetailLevel (int level)
+{
+    if (level < 0)
+	return 0;
+    if (level >= NUMDETAILLEVELS)
+	return NUMDETAILLEVELS-1;
+    return level;
+}
+
+int M_DetailLevel (void)
+{
+    return M_ClampDetailLevel (detailLevel ? 1 + fastDetail : 0);
+}
+
+void M_SetDetailLevel (int level)
+{
+    level = M_ClampDetailLevel (level);
+    detailLevel = level != 0;
+    fastDetail = level ? level - 1 : 0;
+}
+
+// F5 (and the menu's Graphic Detail): the next detail level, from high
+// down through low to the fastest (r_main.c's detaillevels[]), then high
+// again
 void M_ChangeDetail(int choice)
 {
+    int		level = M_DetailLevel () + 1;
+
     choice = 0;
-    detailLevel = 1 - detailLevel;
-
-    // Low detail: the renderer draws half-width and doubles each pixel
-    R_SetViewSize (screenblocks, detailLevel);
-
-    if (!detailLevel)
-	players[consoleplayer].message = DETAILHI;
-    else
-	players[consoleplayer].message = DETAILLO;
+    if (level == NUMDETAILLEVELS)
+	level = 0;
+    M_SetDetailLevel (level);
+    R_SetViewSize (screenblocks, level);
+    players[consoleplayer].message = detailmenu[level].message;
 }
 
 
@@ -1166,7 +1211,7 @@ void M_SizeDisplay(int choice)
     }
 	
 
-    R_SetViewSize (screenblocks, detailLevel);
+    R_SetViewSize (screenblocks, M_DetailLevel ());
 }
 
 

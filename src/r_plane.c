@@ -126,7 +126,9 @@ static spanrec_t*	planespan = planespans;
 
 static void R_FlushSpans (void)
 {
-    if (detailshift)
+    if (detailshift == 2)
+	R_DrawSpansPotato (planespans, planespan, ds_source);
+    else if (detailshift)
 	R_DrawSpansLow (planespans, planespan, ds_source);
     else
 	R_DrawSpans (planespans, planespan, ds_source);
@@ -147,16 +149,32 @@ static stagedspan_t	stagedspans[MAXSTAGEDSPANS];
 static stagedspan_t*	stagedspan = stagedspans;
 
 static void R_MapStagedSpans (void);
+static void R_MapStagedPlainSpans (void);
 
-static inline void R_StageSpan (int y, int x1, int x2)
+// (plain: R_MakeSpans' constant, so a full buffer is one call in its loop,
+// to the plane's mapper, as it was to R_MapStagedSpans)
+static inline __attribute__((always_inline)) void
+R_StageSpan (int y, int x1, int x2, const int plain)
 {
     stagedspan->y = y;
     stagedspan->x1 = x1;
     stagedspan->x2 = x2;
     if (++stagedspan == stagedspans + MAXSTAGEDSPANS)
-	R_MapStagedSpans ();
+    {
+	if (plain)
+	    R_MapStagedPlainSpans ();
+	else
+	    R_MapStagedSpans ();
+    }
 }
 #endif
+
+// The colour of the plane being drawn untextured (PLANES_SHADED)
+static byte		planecolor;
+
+// A PLANES_FLAT plane's light: its sector's at this distance (in units of
+// 1 << LIGHTZSHIFT, 16 map units: 128), where floors fill most of the view
+#define FLATLIGHTZ	8
 
 // Static, so that R_MakeSpans and R_DrawPlanes call it and each other
 // without the stack arguments of a global call: R_MakeSpans runs for every
@@ -232,6 +250,37 @@ R_MapPlane
     spanfunc ();	
 #endif
 }
+
+
+#if !(defined(USEASM) && defined(__M68020__))
+// R_MapPlane for an untextured plane (PLANES_SHADED): the span one colour,
+// lit by its distance (no fixed colormap: R_DrawUntexturedPlane). Only the
+// distance is cached (cachedheight then stands for it alone): a frame's
+// planes are all textured or all not, and R_ClearPlanes clears the cache
+// each frame.
+static void
+R_MapPlainSpan
+( int		y,
+  int		x1,
+  int		x2 )
+{
+    fixed_t	distance;
+    unsigned	index;
+
+    if (planeheight != cachedheight[y])
+    {
+	cachedheight[y] = planeheight;
+	distance = cacheddistance[y] = FixedMul (planeheight, yslope[y]);
+    }
+    else
+	distance = cacheddistance[y];
+
+    index = distance >> LIGHTZSHIFT;
+    if (index >= MAXLIGHTZ )
+	index = MAXLIGHTZ-1;
+    R_FillSpan (y, x1, x2, planezlight[index][planecolor]);
+}
+#endif
 
 
 #if defined(USEASM) && defined(__M68020__)
@@ -341,17 +390,51 @@ static __attribute__((noinline)) void R_MapStagedSpans (void)
 #ifdef FIXEDMUL_MULS64
     if (fixedmul_muls64)
     {
-	if (detailshift)
+	if (detailshift == 2)
+	    R_MapStagedSpansAt (2, 1);
+	else if (detailshift)
 	    R_MapStagedSpansAt (1, 1);
 	else
 	    R_MapStagedSpansAt (0, 1);
 	return;
     }
 #endif
-    if (detailshift)
+    if (detailshift == 2)
+	R_MapStagedSpansAt (2, 0);
+    else if (detailshift)
 	R_MapStagedSpansAt (1, 0);
     else
 	R_MapStagedSpansAt (0, 0);
+}
+
+// The spans R_MakeSpans noted, for an untextured plane (PLANES_SHADED):
+// each filled with the plane's colour, lit by its distance (no fixed
+// colormap: R_DrawUntexturedPlane). Only the rows' distances are worked out
+// (planerows' steps are then stale: a frame's planes are all textured or
+// all not, and R_ClearPlanes clears the rows each frame).
+static __attribute__((noinline)) void R_MapStagedPlainSpans (void)
+{
+    const stagedspan_t*	t;
+    const stagedspan_t* const end = stagedspan;
+    const fixed_t	height = planeheight;
+
+    for (t = stagedspans; t < end; t++)
+    {
+	const int	y = t->y;
+	planerow_t* const row = &planerows[y];
+	unsigned	index;
+
+	if (height != row->height)
+	{
+	    row->height = height;
+	    row->distance = FixedMul (height, yslope[y]);
+	}
+	index = row->distance >> LIGHTZSHIFT;
+	if (index >= MAXLIGHTZ )
+	    index = MAXLIGHTZ-1;
+	R_FillSpan (y, t->x1, t->x2, planezlight[index][planecolor]);
+    }
+    stagedspan = stagedspans;
 }
 #endif
 
@@ -508,29 +591,35 @@ R_CheckPlane
 
 //
 // R_MakeSpans
+// (plain: the plane is untextured, PLANES_SHADED; on a 68020 the spans are
+// staged either way, and mapped afterwards)
 //
-static inline void
+static inline __attribute__((always_inline)) void
 R_MakeSpans
 ( int		x,
   int		t1,
   int		b1,
   int		t2,
-  int		b2 )
+  int		b2,
+  const int	plain )
 {
 #if defined(USEASM) && defined(__M68020__)
-#define R_MapPlane	R_StageSpan
+#define MAPSPAN(y, x1, x2)	R_StageSpan (y, x1, x2, plain)
+#else
+#define MAPSPAN(y, x1, x2) \
+    (plain ? R_MapPlainSpan (y, x1, x2) : R_MapPlane (y, x1, x2))
 #endif
     while (t1 < t2 && t1<=b1)
     {
-	R_MapPlane (t1,spanstart[t1],x-1);
+	MAPSPAN (t1,spanstart[t1],x-1);
 	t1++;
     }
     while (b1 > b2 && b1>=t1)
     {
-	R_MapPlane (b1,spanstart[b1],x-1);
+	MAPSPAN (b1,spanstart[b1],x-1);
 	b1--;
     }
-#undef R_MapPlane
+#undef MAPSPAN
 	
     while (t2 < t1 && t2<=b2)
     {
@@ -546,6 +635,119 @@ R_MakeSpans
 
 
 
+// The plane's light table (by its sector's light, for R_MapPlane's
+// distances)
+static inline lighttable_t** R_PlaneZLight (const visplane_t* pl)
+{
+    int		light = (pl->lightlevel >> LIGHTSEGSHIFT)+extralight;
+
+    if (light >= LIGHTLEVELS)
+	light = LIGHTLEVELS-1;
+
+    if (light < 0)
+	light = 0;
+
+    return zlight[light];
+}
+
+// The plane's spans, made from its columns (and the sentinels either side)
+static inline __attribute__((always_inline)) void
+R_MakePlaneSpans (visplane_t* pl, const int plain)
+{
+    int		x;
+    int		stop;
+
+    pl->top[pl->maxx+1] = 0xff;
+    pl->top[pl->minx-1] = 0xff;
+		
+    stop = pl->maxx + 1;
+
+    for (x=pl->minx ; x<= stop ; x++)
+    {
+	R_MakeSpans(x,pl->top[x-1],
+		    pl->bottom[x-1],
+		    pl->top[x],
+		    pl->bottom[x], plain);
+    }
+#if defined(USEASM) && defined(__M68020__)
+    if (plain)
+	R_MapStagedPlainSpans ();
+    else
+	R_MapStagedSpans ();
+#endif
+}
+
+
+//
+// The faster detail levels' untextured planes
+//
+
+// A plane's columns filled with l, its colour in each byte, a view pixel
+// being 1 << shift screen pixels (aligned: R_ColorLong)
+static inline __attribute__((always_inline)) void
+R_FillPlaneColumnsAt (const visplane_t* pl, unsigned long l, const int shift)
+{
+    int		x;
+
+    for (x = pl->minx ; x <= pl->maxx ; x++)
+    {
+	byte*	dest;
+	short	n = pl->bottom[x] - pl->top[x];
+
+	// (an unused column's top is 0xff, below any bottom)
+	if (n < 0)
+	    continue;
+	dest = ylookup[pl->top[x]] + columnofs[x << shift];
+	do
+	{
+	    if (shift == 2)
+		*(unsigned long *)dest = l;
+	    else if (shift == 1)
+		*(unsigned short *)dest = l;
+	    else
+		*dest = l;
+	    dest += SCREENWIDTH;
+	} while (--n >= 0);
+    }
+}
+
+// A plane's columns filled with colour c (PLANES_FLAT, a fixed colormap's
+// untextured planes, and the flat sky): no spans to work out. (These are
+// functions of their own, so that R_DrawPlanes' loop for textured planes
+// is as it was.)
+static __attribute__((noinline)) void R_FillPlaneColumns (visplane_t* pl, unsigned c)
+{
+    const unsigned long	l = R_ColorLong (c);
+
+    if (detailshift == 2)
+	R_FillPlaneColumnsAt (pl, l, 2);
+    else if (detailshift)
+	R_FillPlaneColumnsAt (pl, l, 1);
+    else
+	R_FillPlaneColumnsAt (pl, l, 0);
+}
+
+// A floor or ceiling in its flat's colour (R_FlatColor): one light for
+// the plane (PLANES_FLAT, or a fixed colormap's) or a span's for its
+// distance (PLANES_SHADED)
+static __attribute__((noinline)) void R_DrawUntexturedPlane (visplane_t* pl)
+{
+    planecolor = R_FlatColor (flattranslation[pl->picnum]);
+    planezlight = R_PlaneZLight (pl);
+
+    if (flatplanes == PLANES_FLAT || fixedcolormap)
+    {
+	lighttable_t*	colormap = fixedcolormap ? fixedcolormap
+	    : planezlight[FLATLIGHTZ];
+
+	R_FillPlaneColumns (pl, colormap[planecolor]);
+	return;
+    }
+
+    planeheight = abs(pl->height-viewz);
+    R_MakePlaneSpans (pl, 1);
+}
+
 //
 // R_DrawPlanes
 // At the end of each frame.
@@ -553,9 +755,7 @@ R_MakeSpans
 void R_DrawPlanes (void)
 {
     visplane_t*		pl;
-    int			light;
     int			x;
-    int			stop;
     int			angle;
 				
 #ifdef RANGECHECK
@@ -581,6 +781,12 @@ void R_DrawPlanes (void)
 	// sky flat
 	if (pl->picnum == skyflatnum)
 	{
+	    if (flatsky)
+	    {
+		// one colour, full bright as the textured sky
+		R_FillPlaneColumns (pl, colormaps[R_TextureColor (skytexture)]);
+		continue;
+	    }
 	    dc_iscale = YASPECT_INV(pspriteiscale)>>detailshift;
 	    
 	    // Sky is allways drawn full bright,
@@ -604,6 +810,12 @@ void R_DrawPlanes (void)
 	    }
 	    continue;
 	}
+
+	if (flatplanes)
+	{
+	    R_DrawUntexturedPlane (pl);
+	    continue;
+	}
 	
 	// regular flat
 	ds_source = W_CacheLumpNum(firstflat +
@@ -611,31 +823,8 @@ void R_DrawPlanes (void)
 				   PU_STATIC);
 	
 	planeheight = abs(pl->height-viewz);
-	light = (pl->lightlevel >> LIGHTSEGSHIFT)+extralight;
-
-	if (light >= LIGHTLEVELS)
-	    light = LIGHTLEVELS-1;
-
-	if (light < 0)
-	    light = 0;
-
-	planezlight = zlight[light];
-
-	pl->top[pl->maxx+1] = 0xff;
-	pl->top[pl->minx-1] = 0xff;
-		
-	stop = pl->maxx + 1;
-
-	for (x=pl->minx ; x<= stop ; x++)
-	{
-	    R_MakeSpans(x,pl->top[x-1],
-			pl->bottom[x-1],
-			pl->top[x],
-			pl->bottom[x]);
-	}
-#if defined(USEASM) && defined(__M68020__)
-	R_MapStagedSpans ();
-#endif
+	planezlight = R_PlaneZLight (pl);
+	R_MakePlaneSpans (pl, 0);
 	
 	Z_ChangeTag (ds_source, PU_CACHE);
     }

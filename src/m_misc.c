@@ -206,6 +206,8 @@ extern int	mouseSensitivity;
 extern int	showMessages;
 
 extern int	detailLevel;
+extern int	fastDetail;
+extern int	screen_melt;
 
 extern int	screenblocks;
 
@@ -292,6 +294,11 @@ default_t	defaults[] =
 #endif
     // low detail for speed
     {"detaillevel",&detailLevel, 1},
+    // the detail levels past low (F5, M_DetailLevel): older versions,
+    // which don't have them, read detaillevel alone
+    {"fastdetail",&fastDetail, 0},
+    // the screen melt between screens (0: cut straight to the next)
+    {"screen_melt",&screen_melt, 1},
 
     {"snd_channels",&numChannels, 3},
 

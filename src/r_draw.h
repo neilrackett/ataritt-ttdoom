@@ -45,16 +45,20 @@ extern byte*		dc_source;
 //  here.
 void 	R_DrawColumn (void);
 void 	R_DrawColumnLow (void);
+// Potato detail (detailshift 2): view columns four screen columns wide
+void 	R_DrawColumnPotato (void);
 
 // The Spectre/Invisibility effect.
 void 	R_DrawFuzzColumn (void);
 void 	R_DrawFuzzColumnLow (void);
+void 	R_DrawFuzzColumnPotato (void);
 
 // Draw with color translation tables,
 //  for player sprite rendering,
 //  Green/Red/Blue/Indigo shirts.
 void	R_DrawTranslatedColumn (void);
 void	R_DrawTranslatedColumnLow (void);
+void	R_DrawTranslatedColumnPotato (void);
 
 void
 R_VideoErase
@@ -79,30 +83,41 @@ extern byte*		translationtables;
 extern byte*		dc_translation;
 
 
+// The view's rows and columns in screens[0]
+extern byte*		ylookup[SCREENHEIGHT];
+extern int		columnofs[SCREENWIDTH];
+
 #if defined(USEASM) && defined(__M68020__)
 // 68020+ (TTDOOM): a column to draw, set up from the dc_ values by
 // R_SetupColumn and drawn by R_DrawColumns. Walls are set up a seg at a
 // time and then drawn together, so that the 68030's 256-byte instruction
 // cache holds the drawing loop, not the seg loop and the drawer in turn.
-extern byte*		ylookup[SCREENHEIGHT];
-extern int		columnofs[SCREENWIDTH];
 extern short		centery;
 extern unsigned short*	colormaps_w;
+extern unsigned long*	colormaps_l;
 extern lighttable_t*	colormaps;
+
+// A drawer's light table for a view column 1 << shift screen columns wide:
+// the byte table, or the word (low detail) or long (potato) table with
+// each colour in every byte, for one store
+#define R_SHIFTCOLORMAP(colormap, shift) \
+    ((shift) == 2 ? (const void *)(colormaps_l + ((colormap) - colormaps)) \
+     : (shift) ? (const void *)(colormaps_w + ((colormap) - colormaps)) \
+     : (const void *)(colormap))
 
 typedef struct
 {
     byte*		dest;	// an odd count: a line above the first pixel
     const byte*		source;
-    const void*		cmap;	// a word colormap in low detail
+    const void*		cmap;	// a word (long) colormap in low (potato) detail
     unsigned		pos;	// fraction (a step on) : texel row
     unsigned		step;	// fraction step : row step mod 128
     short		ccr;	// X: the first step's carry; Z: an even count
     short		pairs;	// a loop each, less one (dbra)
 } colrec_t;
 
-// Pixels yl to yh (at least one) of view column x (a low detail column is
-// two screen columns). The texture step is vanilla's 16.16: frac is kept
+// Pixels yl to yh (at least one) of view column x (a view column is
+// 1 << shift screen columns: shift is detailshift). The texture step is vanilla's 16.16: frac is kept
 // with the fraction in the high word and the 7-bit texel row in the low,
 // stepped by addx.l with X carrying the fraction into the next row (see
 // R_DrawColumns). X starts as the first step's carry, with the fraction
@@ -117,17 +132,16 @@ R_SetupColumn
   const lighttable_t*	colormap,
   fixed_t		iscale,
   fixed_t		texturemid,
-  const int		low )
+  const int		shift )
 {
     short	n = yh - yl + 1;
     unsigned	step = iscale;
     unsigned	frac = texturemid + (yl - centery) * step;
 
-    c->dest = ylookup[yl] + columnofs[low ? x << 1 : x]
+    c->dest = ylookup[yl] + columnofs[x << shift]
 	- (n & 1 ? SCREENWIDTH : 0);
     c->source = source;
-    c->cmap = low ? (const void *)(colormaps_w + (colormap - colormaps))
-	: (const void *)colormap;
+    c->cmap = R_SHIFTCOLORMAP (colormap, shift);
     c->pos = ((frac + step) << 16) | ((frac >> 16) & 127);
     c->step = (step << 16) | ((step >> 16) & 127);
     c->ccr = (((frac & 0xffff) + (step & 0xffff)) >> 16) << 4
@@ -138,6 +152,19 @@ R_SetupColumn
 // Draws columns c to end (exclusive)
 void	R_DrawColumns (const colrec_t* c, const colrec_t* end);
 void	R_DrawColumnsLow (const colrec_t* c, const colrec_t* end);
+void	R_DrawColumnsPotato (const colrec_t* c, const colrec_t* end);
+
+// The drawer for a detail level (shift a constant)
+static inline __attribute__((always_inline)) void
+R_DrawColumnsShift (const colrec_t* c, const colrec_t* end, const int shift)
+{
+    if (shift == 2)
+	R_DrawColumnsPotato (c, end);
+    else if (shift)
+	R_DrawColumnsLow (c, end);
+    else
+	R_DrawColumns (c, end);
+}
 
 // A span to draw, set up from the ds_ values by R_SetupSpan and drawn by
 // R_DrawSpans: R_DrawPlanes sets up a visplane's spans and then draws them
@@ -145,7 +172,7 @@ void	R_DrawColumnsLow (const colrec_t* c, const colrec_t* end);
 typedef struct
 {
     byte*		dest;
-    const void*		cmap;	// a word colormap in low detail
+    const void*		cmap;	// a word (long) colormap in low (potato) detail
     unsigned		u;	// y fraction (a step on) : x texel
     unsigned		v;	// x fraction : y texel * 64
     unsigned		ustep;	// y fraction step : x step mod 64
@@ -154,7 +181,7 @@ typedef struct
     short		pairs;	// pairs a loop, less one (dbra)
 } spanrec_t;
 
-// Texels x1 to x2 of view row y (a low detail texel is two pixels), from
+// Texels x1 to x2 of view row y (a texel is 1 << shift pixels), from
 // 16.16 xfrac/yfrac stepping by xstep/ystep, as vanilla's. The fractions
 // are crossed over between two registers (see R_DrawSpans).
 static inline void
@@ -168,13 +195,12 @@ R_SetupSpan
   unsigned		yf,
   unsigned		xs,
   unsigned		ys,
-  const int		low )
+  const int		shift )
 {
     unsigned short	n = x2 - x1 + 1;
 
-    r->dest = ylookup[y] + columnofs[low ? x1 << 1 : x1];
-    r->cmap = low ? (const void *)(colormaps_w + (colormap - colormaps))
-	: (const void *)colormap;
+    r->dest = ylookup[y] + columnofs[x1 << shift];
+    r->cmap = R_SHIFTCOLORMAP (colormap, shift);
     r->u = ((yf + ys) << 16) | ((xf >> 16) & 63);
     r->v = (xf << 16) | ((yf >> 10) & (63 << 6));
     r->ustep = (ys << 16) | ((xs >> 16) & 63);
@@ -186,6 +212,7 @@ R_SetupSpan
 // Draws spans r to end (exclusive) from the 64x64 flat source
 void	R_DrawSpans (const spanrec_t* r, const spanrec_t* end, const byte* source);
 void	R_DrawSpansLow (const spanrec_t* r, const spanrec_t* end, const byte* source);
+void	R_DrawSpansPotato (const spanrec_t* r, const spanrec_t* end, const byte* source);
 #endif
 
 // Span blitting for rows, floor/ceiling.
@@ -194,6 +221,23 @@ void 	R_DrawSpan (void);
 
 // Low resolution mode, 160x200?
 void 	R_DrawSpanLow (void);
+// Potato: each texel four pixels wide
+void 	R_DrawSpanPotato (void);
+
+// Fills pixels x1 to x2 of view row y (view pixels, 1 << detailshift
+// screen pixels each, detailshift 1 or 2) with colour c: floors and
+// ceilings drawn untextured
+void	R_FillSpan (int y, int x1, int x2, unsigned c);
+
+// Colour c in each byte of a long, for the fills (shifts: a multiply is
+// slow on a 68030)
+static inline unsigned long R_ColorLong (unsigned c)
+{
+    unsigned long	l = c & 0xff;
+
+    l |= l << 8;
+    return l | (l << 16);
+}
 
 
 void

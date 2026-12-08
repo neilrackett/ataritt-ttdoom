@@ -162,6 +162,9 @@ fixed_t*	spritetopoffset;
 lighttable_t	*colormaps;
 #ifdef WORD_COLORMAPS
 unsigned short	*colormaps_w;
+// The same with each colour in all four bytes of a long, for potato
+// detail: allocated the first time it is chosen (R_InitLongColormaps)
+unsigned long	*colormaps_l;
 #endif
 
 
@@ -655,6 +658,88 @@ void R_InitColormaps (void)
 #endif
 }
 
+#ifdef WORD_COLORMAPS
+// The long colormaps, for potato detail's drawers (34K: only if it is used)
+void R_InitLongColormaps (void)
+{
+    int		i, n;
+
+    if (colormaps_l)
+	return;
+    n = W_LumpLength (W_GetNumForName ("COLORMAP"));
+    colormaps_l = Z_Malloc (n * 4, PU_STATIC, 0);
+    for (i = 0; i < n; i++)
+	colormaps_l[i] = colormaps[i] * 0x01010101ul;
+}
+#endif
+
+
+//
+// Colours for the untextured floors, ceilings and sky of the faster detail
+// levels: each the colour most of the flat's or texture's pixels are (as
+// FastDoom picks them), worked out the first time it is drawn so.
+//
+// Pixel counts by colour (up to 32K each: a sky is 256 by 128)
+static unsigned short	colorcounts[256];
+
+static void R_CountColors (const byte* p, int n)
+{
+    while (n--)
+	colorcounts[*p++]++;
+}
+
+// The colour counted most, the counts cleared for the next
+static byte R_CommonColor (void)
+{
+    int		i;
+    int		best = 0;
+
+    for (i = 1; i < 256; i++)
+	if (colorcounts[i] > colorcounts[best])
+	    best = i;
+    memset (colorcounts, 0, sizeof(colorcounts));
+    return best;
+}
+
+static short*	flatcolors;	// a flat's colour, or -1 before it is known
+
+byte R_FlatColor (int flat)
+{
+    if (!flatcolors)
+    {
+	int	i;
+
+	flatcolors = Z_Malloc (numflats * sizeof(*flatcolors), PU_STATIC, 0);
+	for (i = 0; i < numflats; i++)
+	    flatcolors[i] = -1;
+    }
+    if (flatcolors[flat] < 0)
+    {
+	R_CountColors (W_CacheLumpNum (firstflat + flat, PU_CACHE), 64*64);
+	flatcolors[flat] = R_CommonColor ();
+    }
+    return flatcolors[flat];
+}
+
+// (the last texture's: the sky's, once a level)
+byte R_TextureColor (int tex)
+{
+    static int		lasttex = -1;
+    static byte		lastcolor;
+    int			x;
+    const int		width = texturewidthmask[tex] + 1;
+    const int		height = textureheight[tex] >> FRACBITS;
+
+    if (tex != lasttex)
+    {
+	for (x = 0; x < width; x++)
+	    R_CountColors (R_GetColumn (tex, x), height);
+	lastcolor = R_CommonColor ();
+	lasttex = tex;
+    }
+    return lastcolor;
+}
+
 
 
 //
@@ -788,7 +873,12 @@ void R_PrecacheLevel (void)
 	{
 	    lump = firstflat + i;
 	    flatmemory += lumpinfo[lump].size;
-	    W_CacheLumpNum(lump, PU_CACHE);
+	    // Untextured floors need only the flat's colour, which is read
+	    // once (R_FlatColor), not each level
+	    if (flatplanes)
+		R_FlatColor (i);
+	    else
+		W_CacheLumpNum(lump, PU_CACHE);
 	}
     }
     

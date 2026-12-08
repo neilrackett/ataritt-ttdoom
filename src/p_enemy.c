@@ -506,10 +506,13 @@ P_LookForPlayers
     sector_t*	sector;
     angle_t	an;
     fixed_t	dist;
+    int		outofsight;	// a bit for each player, by lastlook:
+				// behind its back or out of sight
 		
     sector = actor->subsector->sector;
 	
     c = 0;
+    outofsight = 0;
     stop = (actor->lastlook-1)&3;
 	
     for ( ; ; actor->lastlook = (actor->lastlook+1)&3 )
@@ -528,6 +531,15 @@ P_LookForPlayers
 
 	if (player->health <= 0)
 	    continue;		// dead
+
+	// Behind its back or out of sight already in this call. With one
+	// player in the game, id's loop comes round to them twice, and a
+	// monster that couldn't see them traced the same line again at once,
+	// with nothing moved: half of all sight checks. The repeat could only
+	// give the same answer and mark the same lines, so skipping it
+	// changes nothing (see below).
+	if (outofsight & (1 << actor->lastlook))
+	    continue;
 
 	// The angle test before the sight check, which costs far more (id
 	// had them the other way round). Either one failing skips the
@@ -549,12 +561,18 @@ P_LookForPlayers
 					player->mo->y - actor->y);
 		// if real close, react anyway
 		if (dist > MELEERANGE)
+		{
+		    outofsight |= 1 << actor->lastlook;
 		    continue;	// behind back
+		}
 	    }
 	}
 
 	if (!P_CheckSight (actor, player->mo))
+	{
+	    outofsight |= 1 << actor->lastlook;
 	    continue;		// out of sight
+	}
 		
 	actor->target = player->mo;
 	return true;

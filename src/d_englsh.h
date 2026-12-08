@@ -67,6 +67,11 @@
 
 #define DETAILHI	"High detail"
 #define DETAILLO	"Low detail"
+// The faster detail levels past low (r_main.c, detaillevels[])
+#define DETAILPLAIN	"Low detail, plain floors"
+#define DETAILPOTATO	"Potato detail"
+#define DETAILPOTATOPLAIN	"Potato detail, plain floors"
+#define DETAILFLAT	"Potato detail, flat floors and sky"
 #define GAMMALVL0	"Gamma correction OFF"
 #define GAMMALVL1	"Gamma correction level 1"
 #define GAMMALVL2	"Gamma correction level 2"

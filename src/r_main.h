@@ -88,9 +88,33 @@ extern lighttable_t*	fixedcolormap;
 
 
 // Blocky/low detail mode.
-//B remove this?
-//  0 = high, 1 = low
+//  0 = high, 1 = low, 2 = potato (a view column four screen columns wide)
 extern	int		detailshift;	
+
+// How floors and ceilings are drawn
+enum
+{
+    PLANES_TEXTURED,	// as id's
+    PLANES_SHADED,	// each a colour of its flat's, lit by distance
+    PLANES_FLAT		// each a colour, lit by its sector's light alone
+};
+
+// A detail level: what F5 steps through, and what R_SetViewSize's detail
+// is an index of
+typedef struct
+{
+    byte	shift;		// detailshift
+    byte	planes;		// PLANES_*
+    boolean	flatsky;	// the sky one colour
+    boolean	nearsprites;	// no far things that can't be shot
+} detaillevel_t;
+
+#define NUMDETAILLEVELS	6
+extern const detaillevel_t detaillevels[NUMDETAILLEVELS];
+
+extern	int		flatplanes;
+extern	boolean		flatsky;
+extern	boolean		nearsprites;
 
 
 //

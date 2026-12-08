@@ -83,6 +83,14 @@ static inline byte* R_GetColumn (int tex, int col)
 // I/O, setting up the stuff.
 void R_InitData (void);
 void R_PrecacheLevel (void);
+#ifdef WORD_COLORMAPS
+void R_InitLongColormaps (void);
+#endif
+
+// The colour most of a flat's (texture's) pixels are: the faster detail
+// levels' untextured floors and ceilings (sky)
+byte R_FlatColor (int flat);
+byte R_TextureColor (int tex);
 
 
 // Retrieval.

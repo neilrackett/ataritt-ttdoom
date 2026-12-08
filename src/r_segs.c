@@ -259,7 +259,7 @@ static segtier_t	segtiers[3*SCREENWIDTH];
 // (W_CacheLumpNum, Z_Malloc): the columns set up before such a fetch are
 // drawn first.
 static inline __attribute__((always_inline)) void
-R_DrawSegTiers (const segtier_t* t, const segtier_t* end, const int low)
+R_DrawSegTiers (const segtier_t* t, const segtier_t* end, const int shift)
 {
     colrec_t*	c = segcols;
     const byte*	source;
@@ -269,20 +269,14 @@ R_DrawSegTiers (const segtier_t* t, const segtier_t* end, const int low)
 	source = R_GetCachedColumn (t->tex, t->texturecolumn);
 	if (!source)
 	{
-	    if (low)
-		R_DrawColumnsLow (segcols, c);
-	    else
-		R_DrawColumns (segcols, c);
+	    R_DrawColumnsShift (segcols, c, shift);
 	    c = segcols;
 	    source = R_GetColumnSlow (t->tex, t->texturecolumn);
 	}
 	R_SetupColumn (c++, t->x, t->yl, t->yh, source, t->colormap,
-		       t->iscale, t->texturemid, low);
+		       t->iscale, t->texturemid, shift);
     }
-    if (low)
-	R_DrawColumnsLow (segcols, c);
-    else
-	R_DrawColumns (segcols, c);
+    R_DrawColumnsShift (segcols, c, shift);
 }
 
 // The seg loop in passes, each a loop of its own that mostly fits the
@@ -556,7 +550,7 @@ static __attribute__((noinline)) void R_SegMaskedColumns (int x, int stopx)
 	col[x] = SEG_TEXTURECOLUMN (x);
 }
 
-static inline __attribute__((always_inline)) void R_RenderSegLoopAt (const int low)
+static inline __attribute__((always_inline)) void R_RenderSegLoopAt (const int shift)
 {
     const int		x0 = rw_x;
     const int		stopx = rw_stopx;
@@ -578,13 +572,22 @@ static inline __attribute__((always_inline)) void R_RenderSegLoopAt (const int l
 	rw_x = stopx;
 	rw_scale = (unsigned)scale0
 	    + (unsigned)(stopx - x0) * (unsigned)rw_scalestep;
-	R_DrawSegTiers (segtiers, t, low);
+	R_DrawSegTiers (segtiers, t, shift);
     }
+}
+
+// Potato detail's instance, a function of its own: high and low detail's
+// keep the layout (and instruction cache fit) they had before it
+static __attribute__((noinline)) void R_RenderSegLoopPotato (void)
+{
+    R_RenderSegLoopAt (2);
 }
 
 void R_RenderSegLoop (void)
 {
-    if (detailshift)
+    if (detailshift == 2)
+	R_RenderSegLoopPotato ();
+    else if (detailshift)
 	R_RenderSegLoopAt (1);
     else
 	R_RenderSegLoopAt (0);

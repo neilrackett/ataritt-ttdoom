@@ -7,8 +7,11 @@
 #     ARGS.TXT and writes its profile to PGO.DAT when a timedemo ends
 #     (src/pgo.c, through the hooks in src/pgo.h);
 #  2. runs that on the training timedemos, DEMO:MODE as run.sh takes them
-#     (default demo1:low demo1:high demo2:low demo2:high, leaving demo3
-#     unseen to check the profile isn't just fitted to its demos);
+#     (default demo1:low demo1:high demo2:low demo2:high, and F5's faster
+#     levels, whose code would otherwise be compiled as never run:
+#     demo1:level3 (potato), demo2:level4 (potato, plain floors),
+#     demo1:level5 (flat floors and sky); demo3 stays unseen, to check the
+#     profile isn't just fitted to its demos), six at a time;
 #  3. merges their profiles into .gcda files beside the objects
 #     (gcov-tool merge-stream, in the toolkit image) and writes in the
 #     whole-program summary the stream leaves out (gcdasum.py);
@@ -30,7 +33,7 @@
 # (STCMD_IMAGE_TAG picks another).
 set -eo pipefail
 LABEL=$1; shift
-RUNS=${*:-demo1:low demo1:high demo2:low demo2:high}
+RUNS=${*:-demo1:low demo1:high demo2:low demo2:high demo1:level3 demo2:level4 demo1:level5}
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 BENCH=${BENCH:-$REPO/tmp/bench}
@@ -62,8 +65,10 @@ else
   T=$BENCH/tree_$GEN
 fi
 
-# 2. Training runs, in parallel (at most six): each writes its drive's PGO.DAT
+# 2. Training runs, in parallel (at most six at a time, as fuzz.sh): each
+# writes its drive's PGO.DAT
 for r in $RUNS; do
+  while [ "$(jobs -rp | wc -l)" -ge 6 ]; do sleep 1; done
   DEMO=${r%%:*} TAG=pgo "$HERE/run.sh" "$GEN" "${r#*:}" > /dev/null &
 done
 wait

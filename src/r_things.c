@@ -43,6 +43,9 @@ rcsid[] = "$Id: r_things.c,v 1.5 1997/02/03 16:47:56 b1 Exp $";
 
 
 
+// nearsprites: the depth past which things that can't be shot aren't drawn
+#define NEARSPRITEDIST	(768*FRACUNIT)
+
 #define MINZ				(FRACUNIT*4)
 // id's 100, in 200-line units: on a taller screen YASPECT scales the
 // weapon with the view, so it still meets the bottom of a full view.
@@ -415,7 +418,7 @@ R_SetupMaskedColumn
   fixed_t		topscreen0,
   int			floorclip,
   int			ceilingclip,
-  const int		low )
+  const int		shift )
 {
     int		topscreen;
     int 	bottomscreen;
@@ -440,7 +443,7 @@ R_SetupMaskedColumn
 	if (yl <= yh)
 	    R_SetupColumn (c++, x, yl, yh, (const byte *)column + 3,
 			   colormap, iscale,
-			   basetexturemid - (column->topdelta<<FRACBITS), low);
+			   basetexturemid - (column->topdelta<<FRACBITS), shift);
 	column = (const column_t *)(  (const byte *)column + column->length + 4);
     }
     return c;
@@ -449,7 +452,7 @@ R_SetupMaskedColumn
 // R_DrawVisSprite's columns, for a sprite drawn by R_DrawColumn: set up
 // as records and drawn a batch at a time.
 static inline __attribute__((always_inline)) void
-R_DrawVisSpriteColumns (const vissprite_t* vis, const patch_t* patch, const int low)
+R_DrawVisSpriteColumns (const vissprite_t* vis, const patch_t* patch, const int shift)
 {
     colrec_t*			c = maskedcols;
     const lighttable_t* const	colormap = dc_colormap;
@@ -468,23 +471,24 @@ R_DrawVisSpriteColumns (const vissprite_t* vis, const patch_t* patch, const int 
     {
 	if (c > maskedcols + MAXMASKEDCOLS - MAXCOLUMNPOSTS)
 	{
-	    if (low)
-		R_DrawColumnsLow (maskedcols, c);
-	    else
-		R_DrawColumns (maskedcols, c);
+	    R_DrawColumnsShift (maskedcols, c, shift);
 	    c = maskedcols;
 	}
 	c = R_SetupMaskedColumn
 	    (c, (const column_t *) ((const byte *)patch
 				    + LONG(patch->columnofs[frac>>FRACBITS])),
 	     x, colormap, iscale, texturemid, scale, topscreen,
-	     fclip[x], cclip[x], low);
+	     fclip[x], cclip[x], shift);
     }
-    if (low)
-	R_DrawColumnsLow (maskedcols, c);
-    else
-	R_DrawColumns (maskedcols, c);
+    R_DrawColumnsShift (maskedcols, c, shift);
     dc_x = x;
+}
+
+// Potato detail's, a function of its own (as R_RenderSegLoopPotato)
+static __attribute__((noinline)) void
+R_DrawVisSpriteColumnsPotato (const vissprite_t* vis, const patch_t* patch)
+{
+    R_DrawVisSpriteColumns (vis, patch, 2);
 }
 #endif
 
@@ -531,7 +535,9 @@ R_DrawVisSprite
 #if defined(USEASM) && defined(__M68020__) && !defined(RANGECHECK)
     if (colfunc == basecolfunc)
     {
-	if (detailshift)
+	if (detailshift == 2)
+	    R_DrawVisSpriteColumnsPotato (vis, patch);
+	else if (detailshift)
 	    R_DrawVisSpriteColumns (vis, patch, 1);
 	else
 	    R_DrawVisSpriteColumns (vis, patch, 0);
@@ -602,6 +608,11 @@ void R_ProjectSprite (mobj_t* thing)
 
     // thing is behind view plane?
     if (tz < MINZ)
+	return;
+
+    // The fastest detail level leaves out what can't be shot (items,
+    // decorations, corpses) further off than this: only drawing changes
+    if (nearsprites && tz > NEARSPRITEDIST && !(thing->flags & MF_SHOOTABLE))
 	return;
     
     xscale = FixedDiv(projection, tz);

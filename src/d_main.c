@@ -206,6 +206,10 @@ void D_ProcessEvents (void)
 
 // wipegamestate can be set to -1 to force a wipe on the next draw
 gamestate_t     wipegamestate = GS_DEMOSCREEN;
+// The melt between screens (config screen_melt, and -nomelt for a run):
+// without it the next screen is drawn straight away
+int		screen_melt = 1;
+static boolean	nomelt;
 extern  boolean setsizeneeded;
 extern  int             showMessages;
 void R_ExecuteSetViewSize (void);
@@ -224,6 +228,7 @@ void D_Display (void)
     int				y;
     boolean			done;
     boolean			wipe;
+    boolean			newstate;
     boolean			redrawsbar;
 
     if (nodrawers)
@@ -240,7 +245,8 @@ void D_Display (void)
     }
 
     // save the current screen if about to wipe
-    if (gamestate != wipegamestate)
+    newstate = gamestate != wipegamestate;
+    if (newstate && screen_melt && !nomelt)
     {
 	wipe = true;
 	wipe_StartScreen(0, 0, SCREENWIDTH, SCREENHEIGHT);
@@ -260,7 +266,7 @@ void D_Display (void)
 	    break;
 	if (automapactive)
 	    AM_Drawer ();
-	if (wipe || (viewheight != SCREENHEIGHT && fullscreen) )
+	if (newstate || (viewheight != SCREENHEIGHT && fullscreen) )
 	    redrawsbar = true;
 	if (inhelpscreensstate && !inhelpscreens)
 	    redrawsbar = true;              // just put away the help screen
@@ -1097,6 +1103,14 @@ void D_DoomMain (void)
 
     printf ("M_LoadDefaults: Load system defaults.\n");
     M_LoadDefaults ();              // load before initing other systems
+
+    // -detail N: the detail level (0 high, 1 low and on: F5's steps; saved
+    // on quitting, as F5's is), and -nomelt: no melt between screens, for
+    // this run
+    p = M_CheckParm ("-detail");
+    if (p && p < myargc-1)
+	M_SetDetailLevel (atoi (myargv[p+1]));
+    nomelt = M_CheckParm ("-nomelt");
 
     printf ("Z_Init: Init zone memory allocation daemon. \n");
     Z_Init ();

@@ -6,7 +6,10 @@
 # go in parallel: at most six), and prints the realtics, the time a frame
 # and the BENCH STATE game-state hash.
 #
-# MODE: low | high (detail, screenblocks 10), with an optional suffix:
+# MODE: low | high (detail, screenblocks 10), or levelN for F5's detail
+# level N (0-5: high, low, low with plain floors, potato, potato with plain
+# floors, potato with flat floors and sky; r_main.c's detaillevels), with an
+# optional suffix:
 #   nodraw (-nodraw -nosound: the game logic a tic), nosfx, nosound;
 #   play (-playdemo at a real TT's pace: frames a second and game speed
 #   in real play, where TryRunTics runs up to 35 tics a frame).
@@ -18,6 +21,8 @@
 #            TT-RAM, VGA, cycle-exact with the data cache
 #            falcon: EmuTOS 512k ($ETOS512), VGA (or MON=rgb), 14 MB
 #            ste: TOS 1.62, 4 MB, for STDOOM (mkbuild.sh LABEL SRC stdoom)
+#            megaste: TOS 2.06, 4 MB, STDOOM (which switches to 16 MHz
+#            and the cache itself)
 #   DEMO     demo1 (default), demo2, demo3
 #   EXTRAARGS more arguments (-benchshot N, -mixtest, -c2ptest, -cacr X,
 #            -benchtics N)
@@ -28,6 +33,8 @@
 #   PACE     play: the tic clock's speed in percent (190: Hatari's TT runs
 #            TTDOOM about 1.9 times as fast as a real one)
 #   TAG      a suffix for the run's folder, to tell parallel runs apart
+#   PROFSTART prof: the function whose first call starts the profile
+#            (default G_ReadDemoTiccmd, or G_Ticker where that is inlined)
 #   HATARIOPTS more Hatari options (e.g. --debug-except bus)
 #   DBGIN    a file of debugger commands, read if the debugger is entered
 #            (e.g. at a bus error: r, d pc, m sp 256, q)
@@ -48,15 +55,17 @@ fi
 R=$BENCH/runs/${MACHINE}_${LABEL}_$MODE${DEMO:+_$DEMO}${TAG:+_$TAG}${PROF:+_prof}
 [ -f "$BENCH/bin/$LABEL.TOS" ] || { echo "no $BENCH/bin/$LABEL.TOS" >&2; exit 1; }
 rm -rf "$R"; mkdir -p "$R/hd"
-PROG=TTDOOM.TOS; [ "$MACHINE" = ste ] && PROG=STDOOM.TOS
+PROG=TTDOOM.TOS; case $MACHINE in ste|megaste) PROG=STDOOM.TOS ;; esac
 cp "$BENCH/bin/$LABEL.TOS" "$R/hd/$PROG"
 # ALIGN=1: the move onto a long (atari_align.c), which a benchmark build
 # only makes with this file there
 if [ -n "${ALIGN:-}" ]; then cp "$BENCH/bin/$LABEL.TOS" "$R/hd/TTALIGN.TOS"; fi
 cp "$REPO/dist/DOOM1.WAD" "$R/hd/"
+FAST=
 case $MODE in
   low*)  DETAIL=1 ;;
   high*) DETAIL=0 ;;
+  level[0-9]*) N=${MODE:5:1}; DETAIL=$((N > 0)); FAST=$((N > 0 ? N - 1 : 0)) ;;
 esac
 ARGS="-timedemo ${DEMO:-demo1}"
 case $MODE in
@@ -68,11 +77,12 @@ esac
 [ -n "${EXTRAARGS:-}" ] && ARGS="$ARGS $EXTRAARGS"
 [ -n "${RAWARGS:-}" ] && ARGS=$RAWARGS
 # STDOOM keeps its own default view size
-if [ "$MACHINE" = ste ]; then
+if [ "$PROG" = STDOOM.TOS ]; then
   printf 'detaillevel %s\n' "$DETAIL" > "$R/hd/doomrc.cfg"
 else
   printf 'screenblocks %s\ndetaillevel %s\n' "${SIZE:-10}" "$DETAIL" > "$R/hd/doomrc.cfg"
 fi
+[ -n "$FAST" ] && printf 'fastdetail %s\n' "$FAST" >> "$R/hd/doomrc.cfg"
 printf '%s\n' "$ARGS" > "$R/hd/ARGS.TXT"
 : > "$R/hatari.cfg"
 case $MACHINE in
@@ -82,6 +92,7 @@ case $MACHINE in
   falcon) MACH="--tos ${ETOS512:-$REPO/tmp/tos/etos512uk.img} --machine falcon --mmu off
             --fpu none --monitor ${MON:-vga} --memsize 14 --dsp none" ;;
   ste)    MACH="--tos $REPO/tmp/tos/tos162uk.img --machine ste --memsize 4" ;;
+  megaste) MACH="--tos $REPO/tmp/tos/tos206uk.img --machine megaste --memsize 4" ;;
 esac
 FIFO=$R/fifo
 LOG=$R/log
@@ -110,8 +121,9 @@ if [ -n "$PROF" ]; then
   echo "hatari-debug symbols prg" > "$FIFO"
   # a.out C symbols have a leading underscore, ELF ones (gcc 13) none
   U=_; grep -q " _I_Error$" "$BENCH/nm_$LABEL.txt" || U=
-  # LTO may inline G_ReadDemoTiccmd: then G_Ticker, its caller
-  START=G_ReadDemoTiccmd
+  # LTO may inline G_ReadDemoTiccmd: then G_Ticker, its caller (and
+  # PROFSTART=G_Ticker where a copy of it is left that the demo doesn't run)
+  START=${PROFSTART:-G_ReadDemoTiccmd}
   grep -q " ${U}$START$" "$BENCH/nm_$LABEL.txt" || START=G_Ticker
   echo "hatari-debug b pc = ${U}$START :once :quiet :file $R/profon.ini" > "$FIFO"
   echo "hatari-debug b pc = ${U}I_Error :quiet :file $R/prof.ini" > "$FIFO"

@@ -8,6 +8,11 @@ builds **TTDOOM** (TT and Falcon, 320x240 in 256 colours) and **STDOOM** with a
 present, the RP2040 handles the CPU-intensive chunky-to-planar (C2P)
 conversion, freeing the ST's 68000 for game logic.
 
+**The SidecarTridge path is a relic (2026-12-07).** The accelerator now
+lives in Neil's separate MD/DOOM project. `sidecart/` and `src/sidecart_*`
+are kept for reference only: leave them compiling, but don't extend,
+benchmark or design around them. The milestone notes below are history.
+
 Build targets:
 
 - **`src/`** — the game sources, built by the root `Makefile` (the only one for
@@ -304,7 +309,7 @@ or notes change, and no other asset is added or touched. It checks out only the 
 **The profile is in git** (`tools/pgo/profile`, 62 `.gcda` files, 67K):
 recording one needs Hatari, a TOS image and the WAD, which the workflow
 doesn't have. `tools/bench/pgo.sh --dist` records it (demos 1 and 2 in
-full, low and high) and leaves it there; `PROFILE=` copies it beside the
+full, low and high, and three of F5's faster levels) and leaves it there; `PROFILE=` copies it beside the
 objects, where gcc looks. A build from it is `pgo.sh --dist`'s own
 program but for the two bytes of padding after the relocation table,
 which differ from link to link. A function whose code has changed since
@@ -520,7 +525,8 @@ Anything that reads or publishes Xpad: read
   versions; `R_DrawVisSprite` takes `transcolfunc` (id's hard-coded
   `R_DrawTranslatedColumn` drew player colours at an undoubled x, which also
   broke the pair C2P's pairs). Width checks outside the renderer use
-  `scaledviewwidth`.
+  `scaledviewwidth`. F5 now steps on past low, to potato detail and
+  untextured floors: see "Detail levels" below.
 - **Word colormaps (TTDOOM, `WORD_COLORMAPS`):** on a 68020+ the low-detail
   column and span loops store each pixel pair with one `move.w` from
   `colormaps_w` (`R_InitColormaps`: every light table with each colour in
@@ -551,8 +557,10 @@ Anything that reads or publishes Xpad: read
 - **Line of sight (game logic, exact):** `P_LookForPlayers` tests the
   player's angle and distance before `P_CheckSight` (id did it after:
   either failing skips the player, and the sight check only bumps
-  `validcount`). `P_DivlineSide` is inline and the sight check's BSP walk
-  a loop with its own stack (TTDOOM), visiting nodes in the same order.
+  `validcount`), and doesn't repeat a failed one in the same call (see
+  "Doom8088 and repeated sight checks"). `P_DivlineSide` is inline and
+  the sight check's BSP walk a loop with its own stack (TTDOOM), visiting
+  nodes in the same order.
   Sight checks were 58% of the game logic: 9.2 -> 7.3 ms a tic (demo1).
 - **Sight traversal in asm (68020+, exact):** `P_SightTrace`
   (`p_sight.c`) is `P_CrossBSPNode` and `P_CrossSubsector`'s loop as one
@@ -742,7 +750,7 @@ compare. Run at most 6 Hatari instances at a time, with
 commit: `@HEAD` is the baseline without your changes); `run.sh LABEL MODE
 [prof]` runs a 600-tic timedemo headless and prints realtics, ms a frame
 (N x 1000 / 35 / 600) and the BENCH STATE game-state hash. MODE is `low`
-or `high` (size 10), optionally with `nodraw` (game logic a tic), `nosfx`
+or `high` (size 10), or `levelN` (F5's level N, 0-5), optionally with `nodraw` (game logic a tic), `nosfx`
 or `nosound`; `DEMO=demo2`, `MACHINE=falcon` (EmuTOS 512k in `$ETOS512`,
 VGA) or `ste` (STDOOM), `EXTRAARGS` (`-benchshot N`, `-mixtest`,
 `-c2ptest`, `-cacr X`, `-benchzone KB`, `-noblit`: no C2P or page flip,
@@ -917,7 +925,8 @@ sprites 4.5, game logic 6.3.
   `CACHE_CHECK` can't measure the loops (`p_sight.c` likewise, for
   `P_SightTrace`).
 - **PGO:** `tools/bench/pgo.sh` builds with `PGO=gen`, runs the training
-  timedemos (demo1 and demo2, low and high; demo3 stays unseen), merges
+  timedemos (demo1 and demo2, low and high, and F5's levels 3, 4 and 5:
+  see "Detail levels"; demo3 stays unseen), merges
   the profiles and rebuilds with `PGO=use`: `pgo.sh LABEL` for a benchmark
   build (demos end at tic 600), `pgo.sh --dist` for this tree as it is,
   the demos played in full, into `dist/mintelf-lto-pgo/TTDOOM.TOS`. The
@@ -1209,7 +1218,12 @@ branch `prototype-half-height` (`VHALF`, `FLATS`):
   4-7 cycles a 68882 instruction**, `fdiv` included, where a real 68882's
   `fdiv` alone is about 100 clocks, more than the 68030's whole `divs.l`.
   With about 175 divides a frame there is nothing for an FPU to win on a
-  TT, and Hatari can't time FPU code.
+  TT, and Hatari can't time FPU code. Built again with that code gone
+  (2026-12-07: `-m68881` for `-msoft-float`, gcc 4.6.4), the game has
+  no floating point for gcc to put on the FPU: the only 68882
+  instructions run are the sound VBL saving and restoring `fp0`-`fp1`
+  (an interrupt handler that calls out). demo3 low 80.8 -> 81.0 ms,
+  high 119.5 -> 120.2, the game logic 4.3 either way, same hash.
 - **Smaller wins left:** the `divu.l` for `iscale`, now only for
   columns that draw (an approximation would be sub-texel: not adopted
   without Neil seeing frame differences); `R_StoreWallRange` (2.2 ms, 3K
@@ -1228,6 +1242,192 @@ branch `prototype-half-height` (`VHALF`, `FLATS`):
   rewriting every drawer, fuzz, patches and wipes, to save at most the C2P.
   The TT has no chunky mode, so Falcon true colour is the only C2P-free
   route.
+
+## Detail levels (F5, both programs, 2026-12-07)
+
+ST and TT players launch from the desktop: speed options belong on F5, the
+menus and `doomrc.cfg`, not on the command line, and in the programs there
+are, not in more builds. F5 steps through `detaillevels[]` (`r_main.c`),
+back to high after the last:
+
+| N | F5 message                         | `detailshift` | Floors, ceilings | Sky        | Far decorations |
+| - | ---------------------------------- | ------------- | ---------------- | ---------- | --------------- |
+| 0 | High detail                        | 0             | textured         | textured   | drawn           |
+| 1 | Low detail (the default)           | 1             | textured         | textured   | drawn           |
+| 2 | Low detail, plain floors           | 1             | shaded           | textured   | drawn           |
+| 3 | Potato detail                      | 2             | textured         | textured   | drawn           |
+| 4 | Potato detail, plain floors        | 2             | shaded           | textured   | drawn           |
+| 5 | Potato detail, flat floors and sky | 2             | flat             | one colour | hidden          |
+
+- **Config:** `detaillevel` is still 0 (high) or 1 (low), so an older
+  build reads the file; `fastdetail` (0-3) picks among the levels past
+  high: level = `detaillevel ? 1 + fastdetail : 0` (`M_DetailLevel`,
+  `M_SetDetailLevel`). `screen_melt 0` skips the melt between screens.
+  From the command line: `-detail N` (saved on quitting, as F5's
+  choice is) and `-nomelt` (this run only). Benchmarks:
+  `run.sh LABEL levelN`.
+- **Keep in step:** `detaillevels[]` and `NUMDETAILLEVELS`, the messages
+  (`d_englsh.h`, `d_french.h`) and `m_menu.c`'s `detailmenu[]`, each
+  level's picture (id's HIGH and LOW) or name in the menu font, and F5's
+  message.
+- **Potato (`detailshift` 2):** a view column is four screen columns, the
+  view 80 across. On a 68020 the column and span loops store a pixel's
+  four bytes with one `move.l` from `colormaps_l` (each colour in all four
+  bytes, 34K, made by `R_InitLongColormaps` the first time potato is
+  chosen); the 68000 stores four bytes. Fuzz and translated columns have
+  `Potato` versions (the 68000's C drawers one body each with the shift a
+  constant, `...At(shift)`, as the asm ones; `R_DrawSpanAt` keeps the
+  steps, flat and colormap in locals, where id's low-detail span read
+  the `ds_` globals each pixel: STDOOM's low detail 855 -> 804 ms a
+  frame, demo3 on an 8 MHz STE, the same pixels). Everything that tested
+  `detailshift` now goes three ways (`R_DrawColumnsShift`, `R_FlushSpans`,
+  `R_MapStagedSpans`, `R_FillPlaneColumns`, `R_RenderSegLoop`,
+  `R_DrawVisSprite`).
+- **The C2P:** potato's quads are pairs too, so `c2p8_pairs()` (any
+  nonzero `detailshift`) converts the view with the pair C2P
+  (`pagecheck.py`: no pixel wrong, 240 and 200 lines). A quad C2P was
+  worked out and not built: a group still makes four plane longs, and
+  spreading one register's bits to four costs what the pair C2P's
+  doubling does (about 55 instructions a group against 56).
+- **Plain floors (`PLANES_SHADED`):** each flat in its most common colour
+  (`R_FlatColor`: counted the first time, then cached), lit by each span's
+  distance as id's: the spans are made and staged as before, but only the
+  rows' distances are worked out (`R_MapStagedPlainSpans`; the 68000's
+  `R_MapPlainSpan`) and `R_FillSpan` fills them with long stores (no
+  multiplies: gcc's for the counts cost 44 cycles each on a 68030, which
+  Hatari charges 4). Under a powerup's fixed colormap there is no distance
+  to light by, so the plane is filled by column as a flat one. A level
+  loads only its flats' colours (`R_PrecacheLevel`), not the flats.
+- **Flat floors (`PLANES_FLAT`):** one light for the whole plane (its
+  sector's at distance `FLATLIGHTZ`, 128 units), so no spans:
+  `R_FillPlaneColumns` fills the visplane's columns (the shift chosen
+  once a plane). At
+  low detail it was no faster than plain floors (73.4 against 72.8 ms),
+  so only potato has it.
+- **Flat sky (`flatsky`):** the sky texture's most common colour
+  (`R_TextureColor`), full bright, filled as flat floors are. None of the
+  demos shows the sky in its first 600 tics, so it is untimed.
+- **Near sprites (`nearsprites`):** things that can't be shot
+  (decorations, items, corpses) aren't drawn past 768 units
+  (`R_ProjectSprite`). Worth 0-1%.
+- **Game logic untouched:** demos 1-3 give their hashes at every level,
+  and the fuzz streams are the same at every level.
+- **Timings** (Hatari, 600 tics, size 10, gcc 4.6.4, ms a frame; TT at 32
+  MHz, STDOOM on an 8 MHz STE at its default size 5, demo3):
+
+  | Level                        | TT demo3 | TT demo1 | TT demo2 | STDOOM |
+  | ---------------------------- | -------- | -------- | -------- | ------ |
+  | High                         | 121.4    |          |          |        |
+  | Low                          | 82.3     | 70.4     | 75.4     | 871    |
+  | Low, plain floors            | 72.8     | 59.8     | 67.1     | 720    |
+  | Potato                       | 65.2     | 55.9     | 60.1     | 706    |
+  | Potato, plain floors         | 60.9     | 53.3     | 57.3     | 624    |
+  | Potato, flat floors and sky  | 59.1     | 52.9     | 55.6     | 601    |
+
+  The 200-line build: potato 59.6, flat 55.6 (demo3).
+
+  The release build (gcc 13 + LTO + PGO, `pgo.sh` trained as it now is),
+  demo3, TT at 32 MHz: high 118.0, low 79.0, low with plain floors 69.7,
+  potato 62.4, potato with plain floors 58.5, flat 55.7. HEAD before
+  these levels, its profile recorded afresh: high 117.5, low 78.6 (with
+  the profile then in git 116.6 and 78.9: PGO's own spread is about 1%).
+  Trained on low and high alone, levels 2-4 ran 2-3.5% slower (72.2,
+  64.0, 59.9) and high and low 0.4% faster.
+- **The README's benchmark** (whole demo3, `-nosound`, size 10, 16 MHz,
+  the release build moved onto a long: `ALIGN=1 CLOCK=16`, `-benchtics
+  100000`), levels 0-5: 4.76, 7.13, 7.95, 9.28, 9.96, 10.66 fps; HEAD
+  before them 7.16 in low detail. The flat level matches the 12.5 fps
+  study's half-height view with untextured floors (10.59) without
+  halving the rows. With repeated sight checks skipped (below) and the
+  profiles recorded again: 4.75, 7.19, 8.00, 9.39, 10.04, 10.80 (a
+  timedemo runs one tic a frame, so the game logic's saving is 1% of it).
+  After a clean-up (plain floors' fills without multiplies, the fixed
+  colormap filled by column) and the profiles recorded again: 4.73, 7.19,
+  8.09, 9.39, 10.19, 10.77.
+- **Profiling an LTO + PGO build:** a copy of `G_ReadDemoTiccmd` can be
+  left that the demo doesn't run (the one it runs inlined in
+  `G_Ticker`), so `run.sh`'s profile never starts ("no CPU profiling
+  data available"): `PROFSTART=G_Ticker`. And comparing two LTO builds
+  function by function misleads, since what is inlined where differs
+  (here the wall drawer in `R_StoreWallRange` in one build, out of line
+  in the other): compare a group's sum, or the hot loops' counts in
+  `profile.txt`.
+
+Do not regress:
+
+- **The new paths stay out of the old loops.** `R_MapStagedPlainSpans`,
+  `R_FillPlaneColumns`, `R_DrawUntexturedPlane`, `R_RenderSegLoopPotato`
+  and `R_DrawVisSpriteColumnsPotato` are `noinline`, and `R_StageSpan`
+  calls the plane's mapper with `plain` a constant, so the textured
+  `R_MakeSpans` calls `R_MapStagedSpans` as before. Inlined, a dispatch
+  between the two mappers added a million instructions to `R_DrawPlanes`
+  over demo3 (in `R_MakeSpans`' loop), and potato's seg loop and sprite
+  drawer pushed low detail's out of the instruction cache. High and low detail
+  run the same instructions as before (the drawers checked by
+  disassembly); what is left is layout, 0.3-0.5% with gcc 4.6.4.
+- **The plain path shares the row caches** (`planerows[]`, the 68000's
+  `cachedheight[]`) and leaves their steps stale. That holds because a
+  frame's planes are all textured or all not (the level changes between
+  frames) and `R_ClearPlanes` clears the caches every frame.
+- **ARGS.TXT** (benchmark builds) is one line read into 256 bytes, at most
+  31 arguments: a long list of `-benchshot`s pushes what follows off the
+  end, so put `-detail` first.
+
+## Doom8088 and repeated sight checks (2026-12-07)
+
+Doom8088 (Frenkel Smeijers: GBADoom, itself PrBoom for the Game Boy
+Advance, cut down for 8088 and 286 PCs) has a 68000 version,
+`FrenkelS/Doom8088ST`, for any ST with 1 MB. What makes it fast:
+
+- **Much less drawn:** a 3D view of 60x128 (pixels four wide, a 240x128
+  window; 120 or 30 wide in other builds, a `.TOS` each), floors and
+  ceilings untextured, no light diminishing, the WAD converted to 16
+  colours beforehand (jWadUtil), and a C2P of a table lookup and a
+  `movep.l` for 8 pixels (none in the 30-wide build, which draws into the
+  planes). Episode 1 only, no music, no saves.
+- **Game logic that isn't id's:** `FixedApproxDiv` (a times `0xffffffff /
+  b`, which a long b leaves a few bits: 1.6% out at 1024 units, 3.1% at
+  2048) for the aim and shot slopes and `P_PathTraverse`'s steps; in sight
+  checks a 16-bit crossing fraction and the slopes as whole-unit heights
+  times a reciprocal; and `P_CheckSight` keeps its last pair and answer,
+  which nothing clears. Only demo3 is supported.
+- **At most 4 tics a frame** (`maketic - gametic > 3`): below about 9 fps
+  the game slows down.
+
+Its game logic changes, timed in STDOOM (8 MHz STE, `-nodraw`, 600
+tics, ms a tic; every build counting sight checks, so like for like):
+
+|                                     | demo1 | demo2 | demo3 |
+| ----------------------------------- | ----- | ----- | ----- |
+| Exact                               | 71.9  | 76.6  | 94.7  |
+| Doom8088's sight divisions          | 70.5  | 74.4  | 91.2  |
+| Its sight cache                     | 55.8  | 58.8  | 75.9  |
+| Both                                | 55.2  | 57.7  | 74.0  |
+| Repeats skipped (exact, adopted)    | 57.9  | 59.0  | 76.7  |
+
+The aim, shot and path divisions are 0.13% of STDOOM's game logic
+(Hatari's call graph), so weren't built. Each build gave the demos'
+hashes, but neither the divisions nor a cached answer carried across tics
+is exact: not adopted. Sight checks were 41% of STDOOM's game logic.
+
+- **Repeated sight checks (exact, both programs):** half the sight checks
+  were one question asked twice. `P_LookForPlayers`' loop, written for four
+  players, comes round to a lone player twice, so a monster that couldn't
+  see them traced the same line again at once, with nothing moved. In the
+  counting build the cache's hits (49-52% of calls) never differed from a
+  fresh trace. `P_LookForPlayers` now notes who is out of sight
+  (`outofsight`, a bit by `lastlook`) and skips the repeat: the same answer
+  and the same lines marked (see "Line of sight" on `validcount`).
+  STDOOM's game logic 19-23% less on an STE, a Mega STE's 56.0 -> 46.1
+  ms a tic (demo3); TTDOOM (gcc 4.6.4, 32 MHz) demos 1-3 4.3, 4.4, 5.3 -> 3.5, 3.5,
+  4.4 ms; real play at a TT's pace 5.40 -> 5.86 fps (demo1), 4.11 -> 4.61
+  (demo3). Demo hashes and all 27 fuzz streams unchanged, and STDOOM's
+  nine (E1M1-E1M9 plain) its own baseline's.
+- **STDOOM is still not playable:** on a Mega STE (16 MHz + cache) 46 ms a
+  tic is 1.6 s of game logic for a second of game: 62% speed at most with
+  nothing drawn (51% before). Before this, real play there (demo3) was
+  0.32 fps at 32% speed in low detail and 0.33 at 34% with flat floors and
+  sky; on an 8 MHz STE 0.19 fps at 19-20%.
 
 ## Reference projects (siblings of this repo)
 

@@ -52,6 +52,23 @@ back. Pad buttons follow your key bindings, so redefining a key in
 `doomrc.cfg` moves its button too. Start TTDOOM with `-noxpad` to ignore any
 provider.
 
+## Detail levels
+
+F5 steps through six detail levels, from best-looking to fastest, and then
+back to high. The Options menu shows the current level, and it's saved in
+`doomrc.cfg` with your other settings.
+
+| Level                              | What changes                                                                     | Speed   |
+| ---------------------------------- | -------------------------------------------------------------------------------- | ------- |
+| High detail                        | Every pixel drawn                                                                | Slowest |
+| Low detail                         | The 3D view in pixels two wide                                                   | Default |
+| Low detail, plain floors           | Floors and ceilings in one colour each, still darkening with distance            |         |
+| Potato detail                      | Pixels four wide                                                                 |         |
+| Potato detail, plain floors        | Pixels four wide, with plain floors                                              |         |
+| Potato detail, flat floors and sky | Floors, ceilings and sky in one flat colour each, and distant decorations hidden | Fastest |
+
+To skip the melt between screens, set `screen_melt` to 0 in `doomrc.cfg`.
+
 ## Compiling
 
 The easiest way to compile TTDOOM is to use [`atarist-toolkit-docker`](https://github.com/sidecartridge/atarist-toolkit-docker).
@@ -79,7 +96,7 @@ This project also includes some of my abandoned STDOOM experiments, with various
 - [DOOM Accelerator](sidecart/README.md) for [SidecarTridge Multi-device](https://sidecartridge.com) to handle C2P
 - Auto switch to 16MHz+cache on Atari Mega STE
 - Support for SFP-004 memory mapped FPU if you've installed a 68881 or 68882 FPU
-- Fixed low detail graphics mode
+- Fixed low detail graphics mode, and the same F5 detail levels as TTDOOM (potato detail with flat floors and sky draws a frame in two thirds of low detail's time)
 
 They help a little, but If you really want to run DOOM on an ST, download [MD/DOOM](https://neilrackett.com/atarist/md-doom) for your SidecarT instead.
 

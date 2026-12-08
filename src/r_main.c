@@ -39,6 +39,7 @@ static const char rcsid[] = "$Id: r_main.c,v 1.5 1997/02/03 22:45:12 b1 Exp $";
 
 #include "r_local.h"
 #include "r_sky.h"
+#include "m_menu.h"
 
 
 
@@ -83,8 +84,29 @@ short			viewsin;
 
 player_t*		viewplayer;
 
-// 0 = high, 1 = low
+// 0 = high, 1 = low, 2 = potato: a view column is 1 << detailshift
+// screen columns
 int			detailshift;	
+
+// The faster detail levels' shortcuts (R_ExecuteSetViewSize sets them from
+// the level): floors and ceilings untextured (PLANES_*), the sky one
+// colour, and things that can't be shot left out beyond NEARSPRITEDIST
+int			flatplanes;
+boolean			flatsky;
+boolean			nearsprites;
+
+// The detail levels F5 steps through (setdetail), slowest first, each
+// faster than the last on a TT and an STE (AGENTS.md, "Detail levels").
+// Each only changes what is drawn: the game is the same.
+const detaillevel_t	detaillevels[NUMDETAILLEVELS] =
+{
+    { 0, PLANES_TEXTURED, false, false },	// high
+    { 1, PLANES_TEXTURED, false, false },	// low (the default)
+    { 1, PLANES_SHADED,   false, false },	// low, plain floors
+    { 2, PLANES_TEXTURED, false, false },	// potato
+    { 2, PLANES_SHADED,   false, false },	// potato, plain floors
+    { 2, PLANES_FLAT,     true,  true  },	// potato, flat floors and sky
+};
 
 //
 // precalculated math tables
@@ -664,7 +686,7 @@ R_SetViewSize
 {
     setsizeneeded = true;
     setblocks = blocks;
-    setdetail = detail;
+    setdetail = detail;	// 0 to NUMDETAILLEVELS-1 (M_DetailLevel)
 }
 
 
@@ -699,7 +721,10 @@ void R_ExecuteSetViewSize (void)
 	viewheight = (setblocks*(SCREENHEIGHT-32)/10)&~3;
     }
     
-    detailshift = setdetail;
+    detailshift = detaillevels[setdetail].shift;
+    flatplanes = detaillevels[setdetail].planes;
+    flatsky = detaillevels[setdetail].flatsky;
+    nearsprites = detaillevels[setdetail].nearsprites;
     viewwidth = scaledviewwidth>>detailshift;
 	
     centery = viewheight/2;
@@ -715,12 +740,22 @@ void R_ExecuteSetViewSize (void)
 	transcolfunc = R_DrawTranslatedColumn;
 	spanfunc = R_DrawSpan;
     }
-    else
+    else if (detailshift == 1)
     {
 	colfunc = basecolfunc = R_DrawColumnLow;
 	fuzzcolfunc = R_DrawFuzzColumnLow;
 	transcolfunc = R_DrawTranslatedColumnLow;
 	spanfunc = R_DrawSpanLow;
+    }
+    else
+    {
+#ifdef WORD_COLORMAPS
+	R_InitLongColormaps ();
+#endif
+	colfunc = basecolfunc = R_DrawColumnPotato;
+	fuzzcolfunc = R_DrawFuzzColumnPotato;
+	transcolfunc = R_DrawTranslatedColumnPotato;
+	spanfunc = R_DrawSpanPotato;
     }
 
     R_InitBuffer (scaledviewwidth, viewheight);
@@ -774,7 +809,6 @@ void R_ExecuteSetViewSize (void)
 //
 // R_Init
 //
-extern int	detailLevel;
 extern int	screenblocks;
 
 
@@ -789,7 +823,7 @@ void R_Init (void)
     // viewwidth / viewheight / detailLevel are set by the defaults
     printf ("\nR_InitTables");
 
-    R_SetViewSize (screenblocks, detailLevel);
+    R_SetViewSize (screenblocks, M_DetailLevel ());
     R_InitPlanes ();
     printf ("\nR_InitPlanes");
     R_InitLightTables ();

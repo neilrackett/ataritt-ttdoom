@@ -57,6 +57,8 @@ extern lighttable_t*	colormaps;
 // is colormaps[i] twice.
 #define WORD_COLORMAPS
 extern unsigned short*	colormaps_w;
+// ... and in all four bytes of a long, for potato detail
+extern unsigned long*	colormaps_l;
 #endif
 
 extern int		viewwidth;

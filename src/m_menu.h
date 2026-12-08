@@ -54,6 +54,12 @@ void M_Init (void);
 // does nothing if menu is already up.
 void M_StartControlPanel (void);
 
+// The detail level (r_main.c's detaillevels[], F5's steps) as the config
+// keeps it: detaillevel (0 high, 1 low or a faster one: what older
+// versions read) and fastdetail (the levels past low)
+int M_DetailLevel (void);
+void M_SetDetailLevel (int level);
+
 
 
 

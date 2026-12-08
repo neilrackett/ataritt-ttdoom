@@ -136,9 +136,10 @@ static __attribute__((unused)) short to_8_0Q6(short n)
 // vanilla's (frac >> 16) & 127 exactly. The row is kept to 7 bits (and.w),
 // with the row step taken mod 128, so the low word never carries into the
 // fraction. Low detail draws each texel to two pixels with one word store,
-// from the word colormaps.
+// from the word colormaps, and potato detail to four with a long store,
+// from the long colormaps.
 static inline __attribute__((always_inline)) void
-R_DrawColumnRec (const colrec_t* c, const int low)
+R_DrawColumnRec (const colrec_t* c, const int shift)
 {
     unsigned	pos = c->pos;
     // The CCR to start with, and then each texel: below 32, so its high
@@ -154,7 +155,9 @@ R_DrawColumnRec (const colrec_t* c, const int low)
 	"move.b	(%[src],%[pos].w),%[texel]	\n\t"
 	"addx.l	%[step],%[pos]			\n\t"
 	"and.w	%[mask],%[pos]			\n\t"
-	".if %c[low]				\n\t"
+	".if %c[shift] == 2			\n\t"
+	"move.l	(%[cmap],%[texel].w*4),(%[dest])	\n\t"
+	".elseif %c[shift] == 1			\n\t"
 	"move.w	(%[cmap],%[texel].w*2),(%[dest])	\n\t"
 	".else					\n\t"
 	"move.b	(%[cmap],%[texel].w),(%[dest])	\n\t"
@@ -163,7 +166,9 @@ R_DrawColumnRec (const colrec_t* c, const int low)
 	"move.b	(%[src],%[pos].w),%[texel]	\n\t"
 	"addx.l	%[step],%[pos]			\n\t"
 	"and.w	%[mask],%[pos]			\n\t"
-	".if %c[low]				\n\t"
+	".if %c[shift] == 2			\n\t"
+	"move.l	(%[cmap],%[texel].w*4),%c[width](%[dest])	\n\t"
+	".elseif %c[shift] == 1			\n\t"
 	"move.w	(%[cmap],%[texel].w*2),%c[width](%[dest])	\n\t"
 	".else					\n\t"
 	"move.b	(%[cmap],%[texel].w),%c[width](%[dest])	\n\t"
@@ -174,19 +179,19 @@ R_DrawColumnRec (const colrec_t* c, const int low)
 	  [pairs] "+d" (pairs)
 	: [src] "a" (c->source), [cmap] "a" (c->cmap),
 	  [step] "d" (c->step), [mask] "d" (127),
-	  [width] "i" (SCREENWIDTH), [low] "i" (low)
+	  [width] "i" (SCREENWIDTH), [shift] "i" (shift)
 	: "cc", "memory");
 }
 
-static inline __attribute__((always_inline)) void R_DrawColumnAt (const int low)
+static inline __attribute__((always_inline)) void R_DrawColumnAt (const int shift)
 {
     colrec_t	c;
 
     if (dc_yh < dc_yl)
 	return;
     R_SetupColumn (&c, dc_x, dc_yl, dc_yh, dc_source, dc_colormap,
-		   dc_iscale, dc_texturemid, low);
-    R_DrawColumnRec (&c, low);
+		   dc_iscale, dc_texturemid, shift);
+    R_DrawColumnRec (&c, shift);
 }
 
 void R_DrawColumns (const colrec_t* c, const colrec_t* end)
@@ -200,11 +205,19 @@ void R_DrawColumnsLow (const colrec_t* c, const colrec_t* end)
     for ( ; c < end; c++)
 	R_DrawColumnRec (c, 1);
 }
+
+void R_DrawColumnsPotato (const colrec_t* c, const colrec_t* end)
+{
+    for ( ; c < end; c++)
+	R_DrawColumnRec (c, 2);
+}
 #else
-// The column loop for R_DrawColumn and R_DrawColumnLow: low detail view
-// columns are two screen columns wide, so it draws each pixel twice.
-static inline __attribute__((always_inline)) void R_DrawColumnAt (const int low)
+// The column loop for R_DrawColumn, R_DrawColumnLow and R_DrawColumnPotato:
+// a view column is 1 << shift screen columns wide, so in low (potato)
+// detail it draws each pixel twice (four times).
+static inline __attribute__((always_inline)) void R_DrawColumnAt (const int shift)
 { 
+    const int		low = shift != 0;
     short		count; 
     byte*		dest; 
     unsigned short	frac;
@@ -217,7 +230,7 @@ static inline __attribute__((always_inline)) void R_DrawColumnAt (const int low)
 	return; 
 				 
     // After the zero-length test, which leaves the 68000 code as before
-    short x = low ? dc_x << 1 : dc_x;
+    short x = dc_x << shift;
 
 #ifdef RANGECHECK 
     if ((unsigned)x >= SCREENWIDTH
@@ -282,6 +295,10 @@ static inline __attribute__((always_inline)) void R_DrawColumnAt (const int low)
         "move.b (%[colormap],%[tmp].w),%[tmp]   \n\t"
         "move.b %[tmp],(%[dest])                \n\t"
         "move.b %[tmp],1(%[dest])               \n\t"
+        ".if %c[quad]                           \n\t"
+        "move.b %[tmp],2(%[dest])               \n\t"
+        "move.b %[tmp],3(%[dest])               \n\t"
+        ".endif                                 \n\t"
 #endif
         ".else                                  \n\t"
         "move.b (%[colormap],%[tmp].w),(%[dest])\n\t"
@@ -299,6 +316,10 @@ static inline __attribute__((always_inline)) void R_DrawColumnAt (const int low)
         "move.b (%[colormap],%[tmp].w),%[tmp]   \n\t"
         "move.b %[tmp],%c[width](%[dest])       \n\t"
         "move.b %[tmp],(%c[width]+1)(%[dest])   \n\t"
+        ".if %c[quad]                           \n\t"
+        "move.b %[tmp],(%c[width]+2)(%[dest])   \n\t"
+        "move.b %[tmp],(%c[width]+3)(%[dest])   \n\t"
+        ".endif                                 \n\t"
 #endif
         ".else                                  \n\t"
         "move.b (%[colormap],%[tmp].w),%c[width](%[dest])\n\t"
@@ -322,6 +343,7 @@ static inline __attribute__((always_inline)) void R_DrawColumnAt (const int low)
         , [mask] "d" (0xff7f)
         , [width] "i" (SCREENWIDTH)
         , [low] "i" (low)
+        , [quad] "i" (shift == 2)
         // clobbers
         : "memory", "cc"
     );	
@@ -333,6 +355,8 @@ static inline __attribute__((always_inline)) void R_DrawColumnAt (const int low)
 	*dest = colormap[source[frac>>8]];
 	if (low)
 	    dest[1] = *dest;
+	if (shift == 2)
+	    dest[2] = dest[3] = *dest;
 	
 	dest += SCREENWIDTH; 
 	frac += fracstep;
@@ -351,6 +375,12 @@ void R_DrawColumn (void)
 void R_DrawColumnLow (void) 
 { 
     R_DrawColumnAt (1);
+} 
+
+// Potato detail: four screen columns wide
+void R_DrawColumnPotato (void) 
+{ 
+    R_DrawColumnAt (2);
 } 
 
 
@@ -454,8 +484,9 @@ static short	fuzzoffsetx[FUZZTABLE + SCREENHEIGHT];
 
 // R_DrawFuzzColumn and R_DrawFuzzColumnLow, in asm: five instructions a
 // pixel (seven in low detail, where each of the two screen columns takes
-// its own neighbour's pixel). The same pixels as the C loops.
-static inline __attribute__((always_inline)) void R_DrawFuzzColumnAt (const int low)
+// its own neighbour's pixel; eleven for potato's four). The same pixels as
+// the C loops.
+static inline __attribute__((always_inline)) void R_DrawFuzzColumnAt (const int shift)
 {
     short		count;
     short		pos;
@@ -478,7 +509,7 @@ static inline __attribute__((always_inline)) void R_DrawFuzzColumnAt (const int 
 	for (pos = 0; pos < FUZZTABLE + SCREENHEIGHT; pos++)
 	    fuzzoffsetx[pos] = fuzzoffset[pos % FUZZTABLE];
     }
-    dest = ylookup[dc_yl] + columnofs[low ? dc_x << 1 : dc_x];
+    dest = ylookup[dc_yl] + columnofs[dc_x << shift];
     ofs = fuzzoffsetx + fuzzpos;
     // Use colormap #6 so the color gets a little darker.
     asm volatile (
@@ -490,12 +521,19 @@ static inline __attribute__((always_inline)) void R_DrawFuzzColumnAt (const int 
 	"move.b	1(%[dest],%[o].w),%[texel]	\n\t"
 	"move.b	(%[cmap],%[texel].w),1(%[dest])	\n\t"
 	".endif					\n\t"
+	".if %c[quad]				\n\t"
+	"move.b	2(%[dest],%[o].w),%[texel]	\n\t"
+	"move.b	(%[cmap],%[texel].w),2(%[dest])	\n\t"
+	"move.b	3(%[dest],%[o].w),%[texel]	\n\t"
+	"move.b	(%[cmap],%[texel].w),3(%[dest])	\n\t"
+	".endif					\n\t"
 	"lea	%c[width](%[dest]),%[dest]	\n\t"
 	"dbra	%[count],0b			\n\t"
 	: [ofs] "+a" (ofs), [dest] "+a" (dest), [texel] "+d" (texel),
 	  [o] "=&d" (o), [count] "+d" (count)
 	: [cmap] "a" (colormaps + 6*256),
-	  [width] "i" (SCREENWIDTH), [low] "i" (low)
+	  [width] "i" (SCREENWIDTH), [low] "i" (shift != 0),
+	  [quad] "i" (shift == 2)
 	: "cc", "memory");
     pos = ofs - fuzzoffsetx;
     while (pos >= FUZZTABLE)
@@ -511,6 +549,11 @@ void R_DrawFuzzColumn (void)
 void R_DrawFuzzColumnLow (void)
 {
     R_DrawFuzzColumnAt (1);
+}
+
+void R_DrawFuzzColumnPotato (void)
+{
+    R_DrawFuzzColumnAt (2);
 }
 #else
 void R_DrawFuzzColumn (void) 
@@ -586,9 +629,9 @@ void R_DrawFuzzColumn (void)
     fuzzpos = fuzzpos_tmp; // Copy register back into global
 } 
 
-// Low detail: R_DrawFuzzColumn two pixels wide, each pixel taking the fuzz
-// from its own screen column.
-void R_DrawFuzzColumnLow (void) 
+// Low and potato detail: R_DrawFuzzColumn two or four pixels wide, each
+// pixel taking the fuzz from its own screen column.
+static inline __attribute__((always_inline)) void R_DrawFuzzColumnAt (const int shift)
 { 
     short	count; 
     byte*	dest; 
@@ -603,7 +646,7 @@ void R_DrawFuzzColumnLow (void)
     if (count < 0) 
 	return; 
 
-    dest = ylookup[dc_yl] + columnofs[dc_x << 1];
+    dest = ylookup[dc_yl] + columnofs[dc_x << shift];
     // fuzzpos in a register, as R_DrawFuzzColumn: the byte stores through
     // dest could alias the global, so gcc would reload it every pixel
     short pos = fuzzpos;
@@ -613,12 +656,27 @@ void R_DrawFuzzColumnLow (void)
 
 	dest[0] = colormap[dest[ofs]];
 	dest[1] = colormap[dest[1 + ofs]];
+	if (shift == 2)
+	{
+	    dest[2] = colormap[dest[2 + ofs]];
+	    dest[3] = colormap[dest[3 + ofs]];
+	}
 	if (++pos == FUZZTABLE) 
 	    pos = 0;
 	dest += SCREENWIDTH; 
     } while (count--);
     fuzzpos = pos;
 } 
+
+void R_DrawFuzzColumnLow (void)
+{
+    R_DrawFuzzColumnAt (1);
+}
+
+void R_DrawFuzzColumnPotato (void)
+{
+    R_DrawFuzzColumnAt (2);
+}
 #endif
  
   
@@ -700,8 +758,9 @@ void R_DrawTranslatedColumn (void)
     } while (count--); 
 } 
 
-// Low detail: R_DrawTranslatedColumn two pixels wide
-void R_DrawTranslatedColumnLow (void) 
+// Low and potato detail: R_DrawTranslatedColumn two or four pixels wide
+static inline __attribute__((always_inline)) void
+R_DrawTranslatedColumnAt (const int shift)
 { 
     short	count; 
     byte*	dest; 
@@ -712,16 +771,30 @@ void R_DrawTranslatedColumnLow (void)
     if (count < 0) 
 	return; 
 
-    dest = ylookup[dc_yl] + columnofs[dc_x << 1]; 
+    dest = ylookup[dc_yl] + columnofs[dc_x << shift]; 
     fracstep = dc_iscale; 
     frac = dc_texturemid + (dc_yl-centery)*fracstep; 
     do 
     {
-	dest[0] = dest[1] = dc_colormap[dc_translation[dc_source[frac>>FRACBITS]]];
+	if (shift == 2)
+	    dest[0] = dest[1] = dest[2] = dest[3]
+		= dc_colormap[dc_translation[dc_source[frac>>FRACBITS]]];
+	else
+	    dest[0] = dest[1] = dc_colormap[dc_translation[dc_source[frac>>FRACBITS]]];
 	dest += SCREENWIDTH;
 	frac += fracstep; 
     } while (count--); 
 } 
+
+void R_DrawTranslatedColumnLow (void)
+{
+    R_DrawTranslatedColumnAt (1);
+}
+
+void R_DrawTranslatedColumnPotato (void)
+{
+    R_DrawTranslatedColumnAt (2);
+}
 
 
 
@@ -824,7 +897,8 @@ unsigned short rotl16 (unsigned short value, unsigned int count) {
 // Steps are taken mod 64 per axis. Unlike vanilla, a row that wraps carries
 // into the other fraction's lowest bit (1/65536 of a texel); vanilla's 16
 // fraction bits otherwise, where the 68000 loop keeps 9. Low detail writes
-// each texel to two pixels with one word store, from the word colormaps.
+// each texel to two pixels with one word store, from the word colormaps,
+// and potato detail to four with a long store, from the long colormaps.
 #define R_DRAWSPAN_PIXEL \
         "or.w    %%d6,%[u]                  \n\t" \
         "or.w    %%d7,%[v]                  \n\t" \
@@ -832,14 +906,16 @@ unsigned short rotl16 (unsigned short value, unsigned int count) {
         "addx.l  %[vstep],%[v]              \n\t" \
         "move.b  (%[src],%[u].w),%%d5       \n\t" \
         "addx.l  %[ustep],%[u]              \n\t" \
-        ".if %c[low]                        \n\t" \
+        ".if %c[shift] == 2                 \n\t" \
+        "move.l  (%[cmap],%%d5.w*4),(%[dest])+ \n\t" \
+        ".elseif %c[shift] == 1             \n\t" \
         "move.w  (%[cmap],%%d5.w*2),(%[dest])+ \n\t" \
         ".else                              \n\t" \
         "move.b  (%[cmap],%%d5.w),(%[dest])+ \n\t" \
         ".endif                             \n\t"
 
 static inline __attribute__((always_inline)) void
-R_DrawSpanRec (const spanrec_t* r, const byte* source, const int low)
+R_DrawSpanRec (const spanrec_t* r, const byte* source, const int shift)
 {
     unsigned	u = r->u;
     unsigned	v = r->v;
@@ -867,17 +943,17 @@ R_DrawSpanRec (const spanrec_t* r, const byte* source, const int low)
           "+d"(ccr)
         : [src] "a"(source + 0x1000), [cmap] "a"(r->cmap),
           [ustep] "d"(r->ustep), [vstep] "d"(r->vstep),
-          [low] "i"(low)
+          [shift] "i"(shift)
         : "d6", "d7", "cc", "memory");
 }
 
-static inline __attribute__((always_inline)) void R_DrawSpanAt (const int low)
+static inline __attribute__((always_inline)) void R_DrawSpanAt (const int shift)
 {
     spanrec_t	r;
 
     R_SetupSpan (&r, ds_y, ds_x1, ds_x2, ds_colormap,
-		 ds_xfrac, ds_yfrac, ds_xstep, ds_ystep, low);
-    R_DrawSpanRec (&r, ds_source, low);
+		 ds_xfrac, ds_yfrac, ds_xstep, ds_ystep, shift);
+    R_DrawSpanRec (&r, ds_source, shift);
 }
 
 void R_DrawSpans (const spanrec_t* r, const spanrec_t* end, const byte* source)
@@ -892,6 +968,12 @@ void R_DrawSpansLow (const spanrec_t* r, const spanrec_t* end, const byte* sourc
 	R_DrawSpanRec (r, source, 1);
 }
 
+void R_DrawSpansPotato (const spanrec_t* r, const spanrec_t* end, const byte* source)
+{
+    for ( ; r < end; r++)
+	R_DrawSpanRec (r, source, 2);
+}
+
 void R_DrawSpan (void)
 {
     R_DrawSpanAt (0);
@@ -901,6 +983,12 @@ void R_DrawSpan (void)
 void R_DrawSpanLow (void)
 {
     R_DrawSpanAt (1);
+}
+
+// Potato detail: four screen columns wide
+void R_DrawSpanPotato (void)
+{
+    R_DrawSpanAt (2);
 }
 #else
 void R_DrawSpan (void)
@@ -1035,13 +1123,21 @@ void R_DrawSpan (void)
 // (68000; 68020+ has the asm version beside R_DrawSpan.)
 //
 #if !(defined(USEASM) && defined(__M68020__))
-void R_DrawSpanLow (void) 
+// Low and potato detail: each texel two or four screen columns wide
+static inline __attribute__((always_inline)) void R_DrawSpanAt (const int shift)
 { 
     fixed_t		xfrac;
     fixed_t		yfrac; 
     byte*		dest; 
     short		count;
     short		spot; 
+    byte		c;
+    // In locals: the byte stores could alias the globals, so gcc would
+    // read them again every pixel
+    const fixed_t	xstep = ds_xstep;
+    const fixed_t	ystep = ds_ystep;
+    const byte* const	source = ds_source;
+    const lighttable_t* const colormap = ds_colormap;
 	 
 #ifdef RANGECHECK 
     if (ds_x2 < ds_x1
@@ -1052,30 +1148,77 @@ void R_DrawSpanLow (void)
 	I_Error( "R_DrawSpan: %i to %i at %i",
 		 ds_x1,ds_x2,ds_y);
     }
-//	dscount++; 
 #endif 
 	 
     xfrac = ds_xfrac; 
     yfrac = ds_yfrac; 
 
-    // Blocky mode: each texel two screen columns wide. (id's version doubled
-    // ds_x1 / ds_x2 before counting, so drew twice the span.)
-    dest = ylookup[ds_y] + columnofs[ds_x1 << 1];
+    // (id's version doubled ds_x1 / ds_x2 before counting, so drew twice
+    // the span.)
+    dest = ylookup[ds_y] + columnofs[ds_x1 << shift];
     count = ds_x2 - ds_x1; 
     do 
     { 
 	spot = ((yfrac>>(16-6))&(63*64)) + ((xfrac>>16)&63);
-	// Lowres/blocky mode does it twice,
-	//  while scale is adjusted appropriately.
-	*dest++ = ds_colormap[ds_source[spot]]; 
-	*dest++ = ds_colormap[ds_source[spot]];
-	
-	xfrac += ds_xstep; 
-	yfrac += ds_ystep; 
-
+	c = colormap[source[spot]];
+	dest[0] = dest[1] = c;
+	if (shift == 2)
+	    dest[2] = dest[3] = c;
+	dest += 1 << shift;
+	xfrac += xstep; 
+	yfrac += ystep; 
     } while (count--); 
 }
+
+void R_DrawSpanLow (void)
+{
+    R_DrawSpanAt (1);
+}
+
+void R_DrawSpanPotato (void)
+{
+    R_DrawSpanAt (2);
+}
 #endif
+
+//
+// Untextured floors and ceilings (the faster detail levels): a fill of
+// one colour. A view pixel is 2 or 4 screen pixels, from a columnofs[]
+// that is a multiple of 16 (viewwindowx) and a screen of rows a multiple
+// of 4 long, so a span starts and ends on a word, and in potato detail on
+// a long.
+//
+void R_FillSpan (int y, int x1, int x2, unsigned c)
+{
+    byte*		dest = ylookup[y] + columnofs[x1 << detailshift];
+    unsigned		n = (x2 - x1 + 1) << detailshift;
+    const unsigned long	l = R_ColorLong (c);
+    unsigned		i;
+
+    if ((long)dest & 2)
+    {
+	*(unsigned short *)dest = l;
+	dest += 2;
+	n -= 2;
+    }
+    // (counted apart from n, which gcc otherwise works out again with a
+    // multiply after each loop)
+    for (i = n >> 4; i; i--)
+    {
+	((unsigned long *)dest)[0] = l;
+	((unsigned long *)dest)[1] = l;
+	((unsigned long *)dest)[2] = l;
+	((unsigned long *)dest)[3] = l;
+	dest += 16;
+    }
+    for (i = (n >> 2) & 3; i; i--)
+    {
+	*(unsigned long *)dest = l;
+	dest += 4;
+    }
+    if (n & 2)
+	*(unsigned short *)dest = l;
+}
 
 //
 // R_InitBuffer 
