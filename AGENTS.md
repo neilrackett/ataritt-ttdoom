@@ -486,6 +486,14 @@ Anything that reads or publishes Xpad: read
   + `$1000`). 7.5 instructions a pixel against 10.5, 16 fraction bits
   against 9; a texel wrap carries into the other fraction's lowest bit
   (1/65536 of a texel). Spans 20.5 -> 15 ms low, 36 -> 28 high.
+  STDOOM's 68000 runs the same loop (2026-12-08), storing the byte
+  colormap's colour once, twice or four times (it has no scaled index).
+  It replaced upstream STDOOM's packed 6.9 loop in high detail (about 194
+  cycles a pixel: gcc made its rotate a shift by 26) and id's in low and
+  potato (172 a texel in low), against about 65 and 77 now. demo3 on an 8 MHz
+  STE at size 5: high 1066 -> 962 ms a frame, low 800 -> 766, potato 673
+  -> 656. Against id's exact loop: 0-4 pixels a frame differ (the wrap
+  carry), none in low detail; the packed loop differed in 175-501.
 - **Batched walls and flats (`colrec_t`, `spanrec_t`, `r_draw.h`):** the
   seg loop only notes each wall tier (`segtiers`); `R_DrawSegTiers` then
   fetches the columns and sets up column records (`R_SetupColumn`), and
@@ -1276,10 +1284,7 @@ back to high after the last:
   bytes, 34K, made by `R_InitLongColormaps` the first time potato is
   chosen); the 68000 stores four bytes. Fuzz and translated columns have
   `Potato` versions (the 68000's C drawers one body each with the shift a
-  constant, `...At(shift)`, as the asm ones; `R_DrawSpanAt` keeps the
-  steps, flat and colormap in locals, where id's low-detail span read
-  the `ds_` globals each pixel: STDOOM's low detail 855 -> 804 ms a
-  frame, demo3 on an 8 MHz STE, the same pixels). Everything that tested
+  constant, `...At(shift)`, as the asm ones). Everything that tested
   `detailshift` now goes three ways (`R_DrawColumnsShift`, `R_FlushSpans`,
   `R_MapStagedSpans`, `R_FillPlaneColumns`, `R_RenderSegLoop`,
   `R_DrawVisSprite`).

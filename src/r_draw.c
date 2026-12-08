@@ -864,26 +864,12 @@ byte*			ds_source;
 // just for profiling
 int			dscount;
 
-typedef unsigned int fixed_2in1_t;
-
-// Poor man's SIMD:
-// Pack xfrac and yfrac as 6.9 fixedpoint numbers into a single 32 bit integer:
-// XXXXXXxx xxxxxxx0 YYYYYYyy yyyyyy0
-static __attribute__((unused)) fixed_2in1_t pack(unsigned int a, unsigned int b)
-{
-    return ((a & 0x003fff80) << 10) | ((b & 0x003fff80) >> 6);
-}
-
-unsigned short rotl16 (unsigned short value, unsigned int count) {
-    return (value << count) | (value >> (16 - count));
-}
-
 //
 // Draws the actual span.
-#if defined(USEASM) && defined(__M68020__)
-// 68020+ (TTDOOM): 7.5 instructions a pixel (after Aki Laukkanen's span for
-// ADoom). x (u) and y (v) are 16.16 as in vanilla, but split across two
-// registers with the fractions crossed over (R_SetupSpan, r_draw.h):
+#ifdef USEASM
+// After Aki Laukkanen's span for ADoom: 7.5 instructions a pixel. x (u)
+// and y (v) are 16.16 as in vanilla, but split across two registers with
+// the fractions crossed over (R_SetupSpan, r_draw.h):
 //   u = v fraction : u texel (bits 5-0)
 //   v = u fraction : v texel * 64 (bits 11-6)
 // addx.l steps a register's fraction and texel together; the fraction's
@@ -895,17 +881,14 @@ unsigned short rotl16 (unsigned short value, unsigned int count) {
 // the and.w of the two is $f000 + v*64 + u, a texel of the flat 4096 bytes
 // on (src is the flat + $1000).
 // Steps are taken mod 64 per axis. Unlike vanilla, a row that wraps carries
-// into the other fraction's lowest bit (1/65536 of a texel); vanilla's 16
-// fraction bits otherwise, where the 68000 loop keeps 9. Low detail writes
-// each texel to two pixels with one word store, from the word colormaps,
-// and potato detail to four with a long store, from the long colormaps.
-#define R_DRAWSPAN_PIXEL \
-        "or.w    %%d6,%[u]                  \n\t" \
-        "or.w    %%d7,%[v]                  \n\t" \
-        "and.w   %[v],%[u]                  \n\t" /* $f000 + v*64 + u */ \
-        "addx.l  %[vstep],%[v]              \n\t" \
-        "move.b  (%[src],%[u].w),%%d5       \n\t" \
-        "addx.l  %[ustep],%[u]              \n\t" \
+// into the other fraction's lowest bit (1/65536 of a texel).
+// On a 68020 (TTDOOM) low detail writes each texel to two pixels with one
+// word store, from the word colormaps, and potato detail to four with a
+// long store, from the long colormaps. The 68000 (STDOOM) has no scaled
+// index, so it takes the colour from the byte colormap into d5 (whose bits
+// 15-8 stay clear for the next texel) and stores it two or four times.
+#ifdef __M68020__
+#define R_DRAWSPAN_STORE \
         ".if %c[shift] == 2                 \n\t" \
         "move.l  (%[cmap],%%d5.w*4),(%[dest])+ \n\t" \
         ".elseif %c[shift] == 1             \n\t" \
@@ -913,6 +896,28 @@ unsigned short rotl16 (unsigned short value, unsigned int count) {
         ".else                              \n\t" \
         "move.b  (%[cmap],%%d5.w),(%[dest])+ \n\t" \
         ".endif                             \n\t"
+#else
+#define R_DRAWSPAN_STORE \
+        ".if %c[shift] == 0                 \n\t" \
+        "move.b  (%[cmap],%%d5.w),(%[dest])+ \n\t" \
+        ".else                              \n\t" \
+        "move.b  (%[cmap],%%d5.w),%%d5      \n\t" \
+        "move.b  %%d5,(%[dest])+            \n\t" \
+        "move.b  %%d5,(%[dest])+            \n\t" \
+        ".if %c[shift] == 2                 \n\t" \
+        "move.b  %%d5,(%[dest])+            \n\t" \
+        "move.b  %%d5,(%[dest])+            \n\t" \
+        ".endif                             \n\t" \
+        ".endif                             \n\t"
+#endif
+#define R_DRAWSPAN_PIXEL \
+        "or.w    %%d6,%[u]                  \n\t" \
+        "or.w    %%d7,%[v]                  \n\t" \
+        "and.w   %[v],%[u]                  \n\t" /* $f000 + v*64 + u */ \
+        "addx.l  %[vstep],%[v]              \n\t" \
+        "move.b  (%[src],%[u].w),%%d5       \n\t" \
+        "addx.l  %[ustep],%[u]              \n\t" \
+        R_DRAWSPAN_STORE
 
 static inline __attribute__((always_inline)) void
 R_DrawSpanRec (const spanrec_t* r, const byte* source, const int shift)
@@ -956,6 +961,7 @@ static inline __attribute__((always_inline)) void R_DrawSpanAt (const int shift)
     R_DrawSpanRec (&r, ds_source, shift);
 }
 
+#ifdef __M68020__
 void R_DrawSpans (const spanrec_t* r, const spanrec_t* end, const byte* source)
 {
     for ( ; r < end; r++)
@@ -973,6 +979,7 @@ void R_DrawSpansPotato (const spanrec_t* r, const spanrec_t* end, const byte* so
     for ( ; r < end; r++)
 	R_DrawSpanRec (r, source, 2);
 }
+#endif
 
 void R_DrawSpan (void)
 {
@@ -991,11 +998,23 @@ void R_DrawSpanPotato (void)
     R_DrawSpanAt (2);
 }
 #else
-void R_DrawSpan (void)
-{
-    byte*		dest;
+// Without USEASM: id's loop, each texel 1 << shift screen columns wide.
+// (id's low-detail version doubled ds_x1 / ds_x2 before counting, so drew
+// twice the span.)
+static inline __attribute__((always_inline)) void R_DrawSpanAt (const int shift)
+{ 
+    fixed_t		xfrac;
+    fixed_t		yfrac; 
+    byte*		dest; 
     short		count;
-    short		spot;
+    short		spot; 
+    byte		c;
+    // In locals: the byte stores could alias the globals, so gcc would
+    // read them again every pixel
+    const fixed_t	xstep = ds_xstep;
+    const fixed_t	ystep = ds_ystep;
+    const byte* const	source = ds_source;
+    const lighttable_t* const colormap = ds_colormap;
 	 
 #ifdef RANGECHECK 
     if (ds_x2 < ds_x1
@@ -1006,40 +1025,40 @@ void R_DrawSpan (void)
 	I_Error( "R_DrawSpan: %i to %i at %i",
 		 ds_x1,ds_x2,ds_y);
     }
-//	dscount++; 
 #endif 
-
-    dest = ylookup[ds_y] + columnofs[ds_x1];
-
-    // We do not check for zero spans here?
+	 
+    xfrac = ds_xfrac; 
+    yfrac = ds_yfrac; 
+    dest = ylookup[ds_y] + columnofs[ds_x1 << shift];
     count = ds_x2 - ds_x1; 
-
-    lighttable_t *colormap = ds_colormap;
-    byte *source = ds_source;
-    // Poor man's SIMD:
-    // Pack xfrac and yfrac as 6.9 fixedpoint numbers into a single 32 bit integer:
-    // XXXXXXxx xxxxxxx0 YYYYYYyy yyyyyy0
-    fixed_2in1_t mask = 0xfffefffe;
-    fixed_2in1_t frac = pack(ds_xfrac, ds_yfrac);
-    fixed_2in1_t step = pack(ds_xstep, ds_ystep);
     do 
-    {
-	// Current texture index in u,v.
-	//spot = ((yfrac>>(16-6))&(63*64)) + ((xfrac>>16)&63);
-        fixed_2in1_t frac2 = frac & 0xfc00fc00;
-        spot = frac2 >> 16; // Implemented using swap
-        spot = rotl16(spot, 6); // Want 6 bits of x in low position
-        spot |= ((unsigned short)frac2) >> 4; // Add 6 bits of y in high position
+    { 
+	spot = ((yfrac>>(16-6))&(63*64)) + ((xfrac>>16)&63);
+	c = colormap[source[spot]];
+	dest[0] = c;
+	if (shift)
+	    dest[1] = c;
+	if (shift == 2)
+	    dest[2] = dest[3] = c;
+	dest += 1 << shift;
+	xfrac += xstep; 
+	yfrac += ystep; 
+    } while (count--); 
+}
 
-	// Lookup pixel from flat texture tile,
-	//  re-index using light/colormap.
-	*dest++ = colormap[source[spot]];
+void R_DrawSpan (void)
+{
+    R_DrawSpanAt (0);
+}
 
-	// Next step in u,v.
-        frac += step;
-        frac &= mask;
+void R_DrawSpanLow (void)
+{
+    R_DrawSpanAt (1);
+}
 
-    } while (count--);
+void R_DrawSpanPotato (void)
+{
+    R_DrawSpanAt (2);
 }
 #endif
 
@@ -1118,68 +1137,6 @@ void R_DrawSpan (void)
 #endif
 
 
-//
-// Again..
-// (68000; 68020+ has the asm version beside R_DrawSpan.)
-//
-#if !(defined(USEASM) && defined(__M68020__))
-// Low and potato detail: each texel two or four screen columns wide
-static inline __attribute__((always_inline)) void R_DrawSpanAt (const int shift)
-{ 
-    fixed_t		xfrac;
-    fixed_t		yfrac; 
-    byte*		dest; 
-    short		count;
-    short		spot; 
-    byte		c;
-    // In locals: the byte stores could alias the globals, so gcc would
-    // read them again every pixel
-    const fixed_t	xstep = ds_xstep;
-    const fixed_t	ystep = ds_ystep;
-    const byte* const	source = ds_source;
-    const lighttable_t* const colormap = ds_colormap;
-	 
-#ifdef RANGECHECK 
-    if (ds_x2 < ds_x1
-	|| ds_x1<0
-	|| ds_x2>=SCREENWIDTH  
-	|| (unsigned)ds_y>SCREENHEIGHT)
-    {
-	I_Error( "R_DrawSpan: %i to %i at %i",
-		 ds_x1,ds_x2,ds_y);
-    }
-#endif 
-	 
-    xfrac = ds_xfrac; 
-    yfrac = ds_yfrac; 
-
-    // (id's version doubled ds_x1 / ds_x2 before counting, so drew twice
-    // the span.)
-    dest = ylookup[ds_y] + columnofs[ds_x1 << shift];
-    count = ds_x2 - ds_x1; 
-    do 
-    { 
-	spot = ((yfrac>>(16-6))&(63*64)) + ((xfrac>>16)&63);
-	c = colormap[source[spot]];
-	dest[0] = dest[1] = c;
-	if (shift == 2)
-	    dest[2] = dest[3] = c;
-	dest += 1 << shift;
-	xfrac += xstep; 
-	yfrac += ystep; 
-    } while (count--); 
-}
-
-void R_DrawSpanLow (void)
-{
-    R_DrawSpanAt (1);
-}
-
-void R_DrawSpanPotato (void)
-{
-    R_DrawSpanAt (2);
-}
-#endif
 
 //
 // Untextured floors and ceilings (the faster detail levels): a fill of

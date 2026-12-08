@@ -166,13 +166,23 @@ R_DrawColumnsShift (const colrec_t* c, const colrec_t* end, const int shift)
 	R_DrawColumns (c, end);
 }
 
+#endif
+
+#ifdef USEASM
+#ifndef __M68020__
+// 68000 (STDOOM): the byte table at every detail level (no scaled index for
+// a word or long table); the drawers store the colour 1 << shift times
+#define R_SHIFTCOLORMAP(colormap, shift) ((const void *)(colormap))
+#endif
+
 // A span to draw, set up from the ds_ values by R_SetupSpan and drawn by
-// R_DrawSpans: R_DrawPlanes sets up a visplane's spans and then draws them
-// together, as walls do their columns.
+// R_DrawSpanRec (r_draw.c). On a 68020 R_DrawPlanes sets up a visplane's
+// spans and then draws them together (R_DrawSpans), as walls do their
+// columns; the 68000 draws each as R_MapPlane makes it (R_DrawSpan).
 typedef struct
 {
     byte*		dest;
-    const void*		cmap;	// a word (long) colormap in low (potato) detail
+    const void*		cmap;	// a word (long) colormap in low (potato) detail on a 68020
     unsigned		u;	// y fraction (a step on) : x texel
     unsigned		v;	// x fraction : y texel * 64
     unsigned		ustep;	// y fraction step : x step mod 64
@@ -183,7 +193,7 @@ typedef struct
 
 // Texels x1 to x2 of view row y (a texel is 1 << shift pixels), from
 // 16.16 xfrac/yfrac stepping by xstep/ystep, as vanilla's. The fractions
-// are crossed over between two registers (see R_DrawSpans).
+// are crossed over between two registers (see R_DrawSpanRec).
 static inline void
 R_SetupSpan
 ( spanrec_t*		r,
@@ -209,10 +219,12 @@ R_SetupSpan
     r->pairs = (n >> 1) - 1;
 }
 
+#ifdef __M68020__
 // Draws spans r to end (exclusive) from the 64x64 flat source
 void	R_DrawSpans (const spanrec_t* r, const spanrec_t* end, const byte* source);
 void	R_DrawSpansLow (const spanrec_t* r, const spanrec_t* end, const byte* source);
 void	R_DrawSpansPotato (const spanrec_t* r, const spanrec_t* end, const byte* source);
+#endif
 #endif
 
 // Span blitting for rows, floor/ceiling.
