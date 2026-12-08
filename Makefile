@@ -287,11 +287,29 @@ ALIGN_FRONT_CHECK = $(NM) -n -t d $(1) | awk \
 	 /atari_align_front$$/ { k = $$1 - a; f = 1 } \
 	 END { if (!f || k) { print "*** atari_align_front is " k " bytes into the text: it must be first"; exit 1 } }'
 
+# TTDOOM links the C library, libm and libgcc built for a 68000, which run
+# on any 68020 to 68060. Neither toolchain has a soft-float build of them
+# for the 68020-60, and their 68020-60 ones are 68882 code (printf's and
+# scanf's floating point, libgcc's long doubles, libm): linked, if never
+# reached, and a Falcon without an FPU can't run it. The library folders
+# for no -m68020-60 (with FASTCALL=1, the fastcall ones) go ahead of the
+# driver's own. FPU_CHECK reads the link's map and fails if any archive
+# member came from a 68020-60 folder. (Disassembling the program can't
+# tell: switch tables and data in the text decode as F-line instructions.)
+LIBS68000 = -L$(dir $(shell $(CC) $(FASTCALLFLAG) -print-file-name=libc.a)) \
+	-L$(dir $(shell $(CC) $(FASTCALLFLAG) -print-libgcc-file-name))
+FPU_CHECK = awk \
+	'/\/m68020-60\/[^ ]*\.a\(/ { m = $$0; sub(/^.*\//, "", m); sub(/[ \t].*$$/, "", m); \
+	   if (!seen[m]++ && ++n <= 5) print "*** from a 68020-60 (68882) library: " m } \
+	 END { if (n) { if (n > 5) print "*** and " n - 5 " more"; exit 1 } }' $(1)
+
 $(DISTDIR)/$(TARGETTT):	$(OBJSTT) $(ALIGN_STUB) $(ALIGN_SPECS) | $(DISTDIR)
 	@$(call CACHE_CHECK,$(OBJDIR)/atari_c2p.tt.o,240)
 	@$(call CACHE_CHECK,$(OBJDIR)/p_sight.tt.o,288)
-	$(CC) $(CFLAGSTT) $(ALIGN_ENTRY) $(OBJSTT) -o $@ $(LDLIBSTT)
+	$(CC) $(CFLAGSTT) $(ALIGN_ENTRY) $(OBJSTT) -o $@ $(LIBS68000) $(LDLIBSTT) \
+		-Wl,-Map,$(OBJDIR)/TTDOOM.map
 	@$(call ALIGN_FRONT_CHECK,$@)
+	@$(call FPU_CHECK,$(OBJDIR)/TTDOOM.map)
 
 $(ALIGN_STUB):	atari_align.c | $(OBJDIR)
 	$(CC) $(CPPFLAGS) $(CFLAGSTT) -DATARI_ALIGN_STUB -c $< -o $@

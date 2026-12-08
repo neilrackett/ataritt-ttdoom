@@ -382,8 +382,9 @@ Anything that reads or publishes Xpad: read
 - **Build:** the `ttdoom` target in the root `Makefile` (`build/*.tt.o`,
   `-m68020-60 -msoft-float -fomit-frame-pointer -DTTDOOM -DSCREENHEIGHT=240`;
   no `-mtune=68030`, whose 64-bit multiplies for constant divides a 68060
-  traps, and which timed no faster on a 68030). The
-  sidecart objects are left out; `sidecart_c2p.h` stubs the API under `TTDOOM`
+  traps, and which timed no faster on a 68030), linked with the 68000
+  C library, libm and libgcc (see "TTDOOM links the 68000 C library"
+  below). The sidecart objects are left out; `sidecart_c2p.h` stubs the API under `TTDOOM`
   and `m_misc.c` keeps `render_mode`/`palette_gen` so a shared `doomrc.cfg`
   round-trips.
 - **Mode:** `atari_vmode.c` (after atarist-stdl's `responsive.c`): TT Low via
@@ -437,8 +438,9 @@ Anything that reads or publishes Xpad: read
   DOS's 32/200 of the height. Its own folders (`build/200`, `dist/200`)
   and profile (`tools/pgo/profile-200`). Demo hashes and fuzz streams are
   the 240-line build's; `-c2ptest` checks the new boxes against
-  `c2p8_box1`, and `pagecheck.py` every scanline. Not run on a Falcon (no
-  512K EmuTOS here: Hatari refuses the 256K one for a Falcon).
+  `c2p8_box1`, and `pagecheck.py` every scanline. On a Falcon (2026-12-08,
+  TOS 4.04, VGA, gcc 13 + LTO + PGO) demo3 ran 180.2 ms a frame in low
+  detail and 142.3 in potato, every line of its pages the right row.
 - **Double buffering:** `atari_vmode.c` allocates two ST-RAM pages;
   `I_FinishUpdate` draws into `atari_vmode_draw_page()` and flips with
   `atari_vmode_show_page()` (writes `$FF8201/03`, latched at the next frame).
@@ -722,6 +724,23 @@ Anything that reads or publishes Xpad: read
   address, and the last of the 20 was a NULL. Three quits in twenty
   crashed in the menu (English), before `I_Quit` saved the config or
   gave the VBL back. A message line must stay under 40 characters.
+- **TTDOOM links the 68000 C library, libm and libgcc** (`LIBS68000`,
+  `-L` ahead of the driver's folders). Neither toolchain has soft-float
+  68020-60 builds of them, so `-msoft-float` linked the 68020-60 ones,
+  which are 68882 code: printf's and scanf's floating point
+  (`__printf_fp`, `strtold`), libgcc's long doubles, all of libm. TTDOOM
+  never reached any of it (no `%f`, `%e` or `%g` anywhere), but one such
+  format would have crashed a Falcon without an FPU. The 68000 ones run on
+  any 68020-60 and time the same (demo3, TT and Falcon, both toolchains);
+  the program is 27K bigger (soft-float printf, still never run).
+  `FPU_CHECK` reads the link's map (`build/.../TTDOOM.map`) and fails the
+  link if any archive member came from a `m68020-60` folder: disassembling
+  the program can't tell, since switch tables and data in the text decode
+  as F-line instructions. Checked 2026-12-08: demo3 at levels 0-5 on
+  Hatari's Falcon with `--fpu none` (`run.sh`'s), TOS 4.04 and EmuTOS
+  512K, VGA and RGB, every page decoding to its frame. Not built with
+  `FASTCALL=1`, where `LIBS68000` asks the driver for the fastcall
+  folders.
 
 - **Lines' `validcount` is `linevalid[]`**, shared by the sight checks
   and `P_BlockLinesIterator`, as the field in `line_t` was: a sight check
@@ -741,7 +760,7 @@ Anything that reads or publishes Xpad: read
 ### Testing in Hatari
 
 TOS images live in `tmp/tos/` (gitignored; `tos306uk.img` for TT; use EmuTOS
-512k for Falcon). Run headless with `SDL_VIDEODRIVER=dummy`, pass
+512k or TOS 4.04 for Falcon: `ETOS512=` takes either). Run headless with `SDL_VIDEODRIVER=dummy`, pass
 `--addr24 off` (after `--machine`) whenever TT-RAM is enabled and
 `--alert-level fatal`, so no dialogs pop up. `--tos-res ttlow` boots a TT in
 TT Low for testing `STDOOM.TOS`'s 8-plane path. Over the command FIFO,
@@ -1330,6 +1349,10 @@ back to high after the last:
   | Potato, flat floors and sky  | 59.1     | 52.9     | 55.6     | 601    |
 
   The 200-line build: potato 59.6, flat 55.6 (demo3).
+
+  A Falcon (16 MHz, VGA, no FPU; gcc 13 + LTO + PGO, 2026-12-08), demo3:
+  levels 0-5 278.3, 196.2, 176.0, 154.9, 144.1, 135.6 ms (TOS 4.04 and
+  EmuTOS within 0.1%; RGB the same as VGA).
 
   The release build (gcc 13 + LTO + PGO, `pgo.sh` trained as it now is),
   demo3, TT at 32 MHz: high 118.0, low 79.0, low with plain floors 69.7,
