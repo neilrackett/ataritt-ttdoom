@@ -21,7 +21,7 @@
  * bit0=speed / bit1=cache values ($01 / $03) clears those flags, leaves the
  * register in an undefined state, and does NOT actually switch the CPU. This
  * was the source of the Mega STE instability. Keep these values in sync with
- * sidecart_md.c and atarist-sdl's SDL_megaste.c. See:
+ * atarist-sdl's SDL_megaste.c. See:
  *   https://github.com/phjanderson/MSTE_CC
  */
 #define MEGASTE_CTRL_BYTE_ADDR 0xffff8e21UL

@@ -14,15 +14,13 @@ on:
   push:
     branches:
       - main
-    # A push that only touches prose, the screenshots or the SidecarTridge
-    # firmware cannot change either program. GitHub still runs the job when a
-    # push touches anything else as well, and workflow_dispatch forces
-    # one by hand.
+    # A push that only touches prose or the screenshots cannot change
+    # either program. GitHub still runs the job when a push touches
+    # anything else as well, and workflow_dispatch forces one by hand.
     paths-ignore:
       - '**.md'
       - '**.MD'
       - 'docs/**'
-      - 'sidecart/**'
   workflow_dispatch:
 
 permissions:
@@ -50,11 +48,8 @@ jobs:
       - name: Check out the code
         uses: actions/checkout@v5
 
-      - name: Check out the submodules the game needs
-        # Only these two: the SFP-004 FPU library and Xpad. The
-        # SidecarTridge firmware's Pico SDK and Pico Extras are large and
-        # play no part in either program, so a recursive checkout would only
-        # slow every release down.
+      - name: Check out the submodules
+        # The SFP-004 FPU library and Xpad
         run: git submodule update --init src/atarist-sfp004 lib/xpad
 
       - name: Install the Atari ST toolkit

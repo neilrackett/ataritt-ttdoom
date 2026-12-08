@@ -30,7 +30,6 @@ rcsid[] = "$Id: i_x.c,v 1.6 1997/02/03 22:45:10 b1 Exp $";
 #include <unistd.h>
 #include <mint/osbind.h>
 #include "atari_c2p.h"
-#include "sidecart_c2p.h"
 #include "i_xpad.h"
 #ifdef TTDOOM
 #include "atari_vmode.h"
@@ -184,26 +183,6 @@ void I_StartTic (void)
             event.data1 = KEY_F11;
         } else if (scan == 0x61) { // Undo key
             event.data1 = KEY_F12;
-        } else if (scan == 0x66) { // Numeric keypad '*'
-            /* With the accelerator active, keypad '*' cycles the render mode. On
-             * key-down only; swallow the event so it never reaches the game.
-             * Keypad '*' has no Doom binding, so swallow it on the software path
-             * too rather than letting it reach the unknown-event handler. */
-            if (c2p_md_active && event.type == ev_keydown) {
-                sidecart_c2p_cycle_render_mode(+1);
-            }
-            continue;
-        } else if (scan == 0x65) { // Numeric keypad '/'
-            /* With the accelerator active, keypad '/' cycles the palette source
-             * (generated, subset, then the fixed EGA/C64/Spectrum/PICO-8
-             * palettes). On key-down only; swallow the event so it never reaches
-             * the game. Keypad '/' has no Doom binding, so swallow it on the
-             * software path too rather than letting it reach the unknown-event
-             * handler. */
-            if (c2p_md_active && event.type == ev_keydown) {
-                sidecart_c2p_toggle_palette_gen();
-            }
-            continue;
         } else if (scan == 14) {
             event.data1 = KEY_BACKSPACE;
         } else if (scan == 12) {
@@ -430,15 +409,10 @@ void I_InitGraphics(void)
         atari_try_install_default_w16();
     }
     init_c2p_table();
-    /* sidecart_c2p_init() ran in D_DoomMain before I_Init (user mode, no cache,
-     * no sound VBL) — see d_main.c. Now override the software drawfuncs with the
-     * accelerated ones if the accelerator was detected. */
-    sidecart_c2p_install();
     save_palette(old_palette);
-    /* The palette grid is a software-C2P diagnostic of the 16-colour ST palette:
-     * with -devparm only, and never when the accelerator owns rendering (it
-     * would show the SW palette and is drawn by the SW path). */
-    if (devparm && !c2p_md_active)
+    /* The palette grid is a C2P diagnostic of the 16-colour ST palette:
+     * with -devparm only. */
+    if (devparm)
         draw_palette_table(st_screen);
     printf ("Done.\n");
     // Set cursor to home and stop blinking.

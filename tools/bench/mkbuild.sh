@@ -35,8 +35,8 @@ case $SRC in
     rsync -a "$REPO/src/atarist-sfp004/" "$T/src/atarist-sfp004/"
     mkdir -p "$T/lib"; rsync -a "$REPO/lib/xpad" "$T/lib/" ;;
   *)
-    rsync -a --exclude .git --exclude build --exclude dist --exclude sidecart \
-      --exclude tmp --exclude docs "${SRC:-$REPO}/" "$T/" ;;
+    rsync -a --exclude .git --exclude build --exclude dist --exclude tmp \
+      --exclude docs "${SRC:-$REPO}/" "$T/" ;;
 esac
 python3 -I "$HERE/benchpatch.py" "$T"
 cd "$T"

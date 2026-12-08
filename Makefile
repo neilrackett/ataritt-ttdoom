@@ -17,8 +17,6 @@
 #                     dist/mintelf-lto-pgo/TTDOOM.TOS: gcc 13, LTO and
 #                     profile-guided optimisation (PGO=gen, then PGO=use),
 #                     trained on timedemos under Hatari
-#   make sidecart     the DOOM Accelerator firmware and its test apps
-#                     (sidecart/Makefile), e.g. make sidecart debug
 #
 # Sources are in src/, objects in build/, programs in dist/ beside the WADs.
 # The m68k-atari-mint toolchain comes from atarist-toolkit-docker: run on the
@@ -35,16 +33,7 @@ NM = m68k-atari-$(TOOLCHAIN)-nm
 .DEFAULT_GOAL := all
 # A recipe that fails (a link check included) removes its target
 .DELETE_ON_ERROR:
-.PHONY: all clean stdoom ttdoom sidecart
-# With sidecart, the other goals are for sidecart/Makefile (make sidecart
-# debug). Only then: make applies no pattern rule to a phony goal.
-ifneq ($(filter sidecart,$(MAKECMDGOALS)),)
-.PHONY: $(filter-out all clean stdoom ttdoom sidecart,$(MAKECMDGOALS))
-endif
-
-# The firmware builds on the host (ARM toolchain; its ST test apps use stcmd)
-sidecart:
-	$(MAKE) -C sidecart $(filter-out $@,$(MAKECMDGOALS))
+.PHONY: all clean stdoom ttdoom
 
 ifeq ($(shell command -v $(CC) 2>/dev/null),)
 
@@ -89,7 +78,6 @@ CFLAGS=-O3 -Wall -DNORMALUNIX -DLINUX -D__BIG_ENDIAN__ -DUSEASM $(FASTCALLFLAG) 
 CFLAGSTT=$(CFLAGS) -m68020-60 -msoft-float -fomit-frame-pointer -DTTDOOM -DSCREENHEIGHT=$(LINES) $(OPTFLAGS)
 
 vpath %.c $(SRC) $(SRC)/atarist-sfp004 $(XPAD)
-vpath %.S $(SRC)
 LDLIBS=$(SRC)/deps/68000.soft-float$(LIBVARIANT)/libm.a
 LDLIBSTT=$(SRC)/deps/68020-60.soft-float$(LIBVARIANT)/libm.a
 
@@ -156,9 +144,6 @@ OBJS=				\
 		$(OBJDIR)/atari_ym.o		\
 		$(OBJDIR)/i_xpad.o		\
 		$(OBJDIR)/xpad.o		\
-		$(OBJDIR)/sidecart_c2p.o	\
-		$(OBJDIR)/sidecart_md.o		\
-		$(OBJDIR)/sidecart_stubs.o	\
 		$(OBJDIR)/doomdef.o		\
 		$(OBJDIR)/doomstat.o		\
 		$(OBJDIR)/dstrings.o		\
@@ -221,10 +206,8 @@ OBJS=				\
 		$(OBJDIR)/info.o				\
 		$(OBJDIR)/sounds.o		\
 		$(OBJDIR)/i_main.o
-# TTDOOM: no SidecarTridge accelerator (ST Low only), plus the TT / Falcon
-# video mode code.
-SIDECART_OBJS=$(OBJDIR)/sidecart_c2p.o $(OBJDIR)/sidecart_md.o $(OBJDIR)/sidecart_stubs.o
-OBJSTT=$(OBJDIR)/atari_align.tt.o $(patsubst %.o,%.tt.o,$(filter-out $(SIDECART_OBJS),$(OBJS))) $(OBJDIR)/atari_vmode.tt.o
+# TTDOOM: the same objects, plus the TT / Falcon video mode code
+OBJSTT=$(OBJDIR)/atari_align.tt.o $(patsubst %.o,%.tt.o,$(OBJS)) $(OBJDIR)/atari_vmode.tt.o
 # atari_align.c's code that stays put when the program moves onto a long:
 # linked first (ALIGN_ENTRY)
 ALIGN_STUB=$(OBJDIR)/atari_align-crt0.o
@@ -322,10 +305,6 @@ $(OBJDIR)/%.tt.o:	%.c | $(OBJDIR)
 	$(CC) $(CPPFLAGS) $(CFLAGSTT) -c $< -o $@
 
 $(OBJDIR)/%.o:	%.c | $(OBJDIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
-
-# Assembly stubs (.S, preprocessed) for the SidecarTridge protocol: STDOOM only
-$(OBJDIR)/%.o:	%.S | $(OBJDIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
 # Assembly listings on demand, e.g. stcmd make build/r_draw.tt.s

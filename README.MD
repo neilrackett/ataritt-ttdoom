@@ -93,7 +93,6 @@ stcmd make
 
 This project also includes some of my abandoned STDOOM experiments, with various optimisations to nudge it closer to being playable on an ST, including:
 
-- [DOOM Accelerator](sidecart/README.md) for [SidecarTridge Multi-device](https://sidecartridge.com) to handle C2P
 - Auto switch to 16MHz+cache on Atari Mega STE
 - Support for SFP-004 memory mapped FPU if you've installed a 68881 or 68882 FPU
 - Fixed low detail graphics mode, and the same F5 detail levels as TTDOOM (potato detail with flat floors and sky draws a frame in two thirds of low detail's time)
