@@ -584,15 +584,27 @@ e.g. to stop and dump the registers and stack at a bus error.
   deliberate one-step lighting error showed in 107 frames of 120.)
 - **Real play** (`run.sh LABEL lowplay`): `-playdemo` at a real TT's pace
   (`-benchpace 190`: the tic clock 1.9 times as fast, as Hatari's TT is)
-  gives frames a second and the game's speed. `TryRunTics` runs what
-  `NetUpdate` built, at most `BACKUPTICS/2-1` tics ahead: 35 since
-  2026-11-15 (`BACKUPTICS` 72, `d_net.h`), so the game keeps its speed
-  down to 1 fps; a frame of n tics is R + nT, R the timedemo frame less a
-  tic (T, from `nodraw`), so at full speed R / (1 - 35T). id's 12 gave 5
-  tics a frame: below 7 fps the game slowed down instead. Where 35T >= 1
-  (STDOOM's logic on a 68000) full speed is out of reach, and each frame
-  runs the 35: demo1 on an 8 MHz STE went from 0.46 fps at 6.7% speed to
-  0.12 fps at 12.5%.
+  gives frames a second and the game's speed (`PACE=100` on an STE or
+  Mega STE, whose Hatari timing is a real one's). `TryRunTics` runs what
+  `NetUpdate` built, at most `BACKUPTICS/2-1` tics ahead: in TTDOOM 35
+  since 2026-11-15 (`BACKUPTICS` 72, `d_net.h`), so the game keeps its
+  speed down to 1 fps; a frame of n tics is R + nT, R the timedemo frame
+  less a tic (T, from `nodraw`), so at full speed R / (1 - 35T). id's 12
+  gave 5 tics a frame: below 7 fps the game slowed down instead.
+- **STDOOM keeps id's 5 tics a frame** (2026-12-08). Where 35T >= 1 (its
+  game logic on a 68000) full speed is out of reach, and a bigger cap
+  only trades frames for game speed: each frame runs all of them. Real
+  play, demo3, low detail, STDOOM's own view size, at a real pace:
+
+  | Tics a frame | 8 MHz STE             | Mega STE (16 MHz + cache) |
+  | ------------ | --------------------- | ------------------------- |
+  | 35           | 0.22 fps, 21.8% speed | 0.38 fps, 37.9% speed     |
+  | 12           | 0.49 fps, 17.0%       | 0.85 fps, 29.8%           |
+  | 5            | 0.82 fps, 11.8%       | 1.43 fps, 20.6%           |
+
+  At 35 each picture was a second of game apart, too far to aim or dodge
+  by; at 5, 0.14 s. (Mega STE demo1 at 5: 1.83 fps, 26.3%.) Neil to judge
+  on a real Mega STE whether 5 is too slow; 12 is the fallback.
 - **`runkit.sh NAME`** runs `BENCH.TXT` lines (stdin) through `BENCH.TOS`
   under Hatari: builds at the same load alignment, `+2`, `-cacr 0111`.
 - **Real hardware:** `tools/bench/ttkit.sh` builds a kit in `tmp/ttkit`:

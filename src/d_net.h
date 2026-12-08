@@ -47,13 +47,19 @@
 
 // Networking and tick handling related.
 // NetUpdate builds at most BACKUPTICS/2-1 tics ahead, and TryRunTics runs
-// what is built: id's 12, five tics a frame, slowed the game down below 7
-// frames a second, which an Atari is. 72 lets a frame catch up 35 tics, a
-// second, so the game keeps its speed down to 1 frame a second; not
-// without limit, as where a tic's game logic takes longer than a tic (a
-// 68000) each frame would have more to catch up. (No network here: the
-// packets' size doesn't matter, and ExpandTics takes up to 64.)
+// what is built: below 35 / (BACKUPTICS/2-1) frames a second the game slows
+// down rather than drop more frames. TTDOOM: 72, 35 tics a frame, so the
+// game keeps its speed down to 1 frame a second (id's 12 slowed a TT down
+// below 7). STDOOM: id's 12, 5 tics a frame. A 68000 takes longer than a
+// tic for a tic's game logic, so it never reaches full speed: 35 tics a
+// frame only bought game speed (38% on a Mega STE against 21%) for a
+// picture a second of game apart (0.38 fps against 1.43). (No network
+// here: the packets' size doesn't matter, and ExpandTics takes up to 64.)
+#ifdef TTDOOM
 #define BACKUPTICS		72
+#else
+#define BACKUPTICS		12
+#endif
 
 typedef enum
 {
