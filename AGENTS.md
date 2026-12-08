@@ -383,10 +383,10 @@ Anything that reads or publishes Xpad: read
   `-m68020-60 -msoft-float -fomit-frame-pointer -DTTDOOM -DSCREENHEIGHT=240`;
   no `-mtune=68030`, whose 64-bit multiplies for constant divides a 68060
   traps, and which timed no faster on a 68030), linked with the 68000
-  C library, libm and libgcc (see "TTDOOM links the 68000 C library"
-  below). The sidecart objects are left out; `sidecart_c2p.h` stubs the API under `TTDOOM`
-  and `m_misc.c` keeps `render_mode`/`palette_gen` so a shared `doomrc.cfg`
-  round-trips.
+  C library and libgcc (see "TTDOOM links the 68000 C library" below).
+  The sidecart objects are left out; `sidecart_c2p.h` stubs the API under
+  `TTDOOM` and `m_misc.c` keeps `render_mode`/`palette_gen` so a shared
+  `doomrc.cfg` round-trips.
 - **Mode:** `atari_vmode.c` (after atarist-stdl's `responsive.c`): TT Low via
   `Setscreen(..,7)` (C2P writes each line to two scanlines); Falcon
   `VsetScreen(..,3,BPS8|COL40|VGA|VERTFLAG)` on VGA, or `BPS8|COL40|PAL|OVERSCAN`
@@ -724,23 +724,28 @@ Anything that reads or publishes Xpad: read
   address, and the last of the 20 was a NULL. Three quits in twenty
   crashed in the menu (English), before `I_Quit` saved the config or
   gave the VBL back. A message line must stay under 40 characters.
-- **TTDOOM links the 68000 C library, libm and libgcc** (`LIBS68000`,
-  `-L` ahead of the driver's folders). Neither toolchain has soft-float
+- **TTDOOM links the 68000 C library and libgcc** (gcc 13: libm too;
+  gcc 4.6.4 keeps its vendored soft-float libm), by `LIBS68000`'s `-L`
+  ahead of the driver's folders. Neither toolchain has soft-float
   68020-60 builds of them, so `-msoft-float` linked the 68020-60 ones,
   which are 68882 code: printf's and scanf's floating point
   (`__printf_fp`, `strtold`), libgcc's long doubles, all of libm. TTDOOM
   never reached any of it (no `%f`, `%e` or `%g` anywhere), but one such
   format would have crashed a Falcon without an FPU. The 68000 ones run on
   any 68020-60 and time the same (demo3, TT and Falcon, both toolchains);
-  the program is 27K bigger (soft-float printf, still never run).
-  `FPU_CHECK` reads the link's map (`build/.../TTDOOM.map`) and fails the
-  link if any archive member came from a `m68020-60` folder: disassembling
-  the program can't tell, since switch tables and data in the text decode
-  as F-line instructions. Checked 2026-12-08: demo3 at levels 0-5 on
-  Hatari's Falcon with `--fpu none` (`run.sh`'s), TOS 4.04 and EmuTOS
-  512K, VGA and RGB, every page decoding to its frame. Not built with
-  `FASTCALL=1`, where `LIBS68000` asks the driver for the fastcall
-  folders.
+  the program is 27K bigger (soft-float printf, still never run). The
+  start files still come from the 68020-60 folder (`-L` doesn't reach
+  them), and hold no 68882 code. The link must keep `-m68020-60`: without
+  it, gcc 13's LTO hands its assembler `-m68040` and `-mcpu=68000`
+  together and fails. `FPU_CHECK` reads the link's map
+  (`build/.../TTDOOM.map`) and fails the link if a library member came
+  from a `m68020-60` folder: disassembling the program can't tell, since
+  switch tables and data in the text decode as F-line instructions; a
+  failed check removes the program (`.DELETE_ON_ERROR`). Checked
+  2026-12-08: demo3 at levels 0-5 on Hatari's Falcon with `--fpu none`
+  (`run.sh`'s), TOS 4.04 and EmuTOS 512K, VGA and RGB, every page
+  decoding to its frame. Not built with `FASTCALL=1`, where `LIBS68000`
+  asks the driver for the fastcall folders.
 
 - **Lines' `validcount` is `linevalid[]`**, shared by the sight checks
   and `P_BlockLinesIterator`, as the field in `line_t` was: a sight check

@@ -28,6 +28,9 @@
 #pragma interface
 #endif
 
+// WORD_COLORMAPS and the colormaps
+#include "r_state.h"
+
 
 extern lighttable_t*	dc_colormap;
 extern short		dc_x;
@@ -87,23 +90,27 @@ extern byte*		dc_translation;
 extern byte*		ylookup[SCREENHEIGHT];
 extern int		columnofs[SCREENWIDTH];
 
-#if defined(USEASM) && defined(__M68020__)
+#ifdef USEASM
+// A drawer's light table for a view column 1 << shift screen columns wide.
+// With WORD_COLORMAPS (r_state.h, 68020+) the byte table, or the word (low
+// detail) or long (potato) table with each colour in every byte, for one
+// store; on a 68000 (no scaled index) the byte table, which the drawers
+// store 1 << shift times.
+#ifdef WORD_COLORMAPS
+#define R_SHIFTCOLORMAP(colormap, shift) \
+    ((shift) == 2 ? (const void *)(colormaps_l + ((colormap) - colormaps)) \
+     : (shift) ? (const void *)(colormaps_w + ((colormap) - colormaps)) \
+     : (const void *)(colormap))
+#else
+#define R_SHIFTCOLORMAP(colormap, shift) ((const void *)(colormap))
+#endif
+
+#ifdef __M68020__
 // 68020+ (TTDOOM): a column to draw, set up from the dc_ values by
 // R_SetupColumn and drawn by R_DrawColumns. Walls are set up a seg at a
 // time and then drawn together, so that the 68030's 256-byte instruction
 // cache holds the drawing loop, not the seg loop and the drawer in turn.
 extern short		centery;
-extern unsigned short*	colormaps_w;
-extern unsigned long*	colormaps_l;
-extern lighttable_t*	colormaps;
-
-// A drawer's light table for a view column 1 << shift screen columns wide:
-// the byte table, or the word (low detail) or long (potato) table with
-// each colour in every byte, for one store
-#define R_SHIFTCOLORMAP(colormap, shift) \
-    ((shift) == 2 ? (const void *)(colormaps_l + ((colormap) - colormaps)) \
-     : (shift) ? (const void *)(colormaps_w + ((colormap) - colormaps)) \
-     : (const void *)(colormap))
 
 typedef struct
 {
@@ -165,14 +172,6 @@ R_DrawColumnsShift (const colrec_t* c, const colrec_t* end, const int shift)
     else
 	R_DrawColumns (c, end);
 }
-
-#endif
-
-#ifdef USEASM
-#ifndef __M68020__
-// 68000 (STDOOM): the byte table at every detail level (no scaled index for
-// a word or long table); the drawers store the colour 1 << shift times
-#define R_SHIFTCOLORMAP(colormap, shift) ((const void *)(colormap))
 #endif
 
 // A span to draw, set up from the ds_ values by R_SetupSpan and drawn by

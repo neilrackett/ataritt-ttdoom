@@ -887,7 +887,7 @@ int			dscount;
 // long store, from the long colormaps. The 68000 (STDOOM) has no scaled
 // index, so it takes the colour from the byte colormap into d5 (whose bits
 // 15-8 stay clear for the next texel) and stores it two or four times.
-#ifdef __M68020__
+#ifdef WORD_COLORMAPS
 #define R_DRAWSPAN_STORE \
         ".if %c[shift] == 2                 \n\t" \
         "move.l  (%[cmap],%%d5.w*4),(%[dest])+ \n\t" \
@@ -902,12 +902,9 @@ int			dscount;
         "move.b  (%[cmap],%%d5.w),(%[dest])+ \n\t" \
         ".else                              \n\t" \
         "move.b  (%[cmap],%%d5.w),%%d5      \n\t" \
+        ".rept   1 << %c[shift]             \n\t" \
         "move.b  %%d5,(%[dest])+            \n\t" \
-        "move.b  %%d5,(%[dest])+            \n\t" \
-        ".if %c[shift] == 2                 \n\t" \
-        "move.b  %%d5,(%[dest])+            \n\t" \
-        "move.b  %%d5,(%[dest])+            \n\t" \
-        ".endif                             \n\t" \
+        ".endr                              \n\t" \
         ".endif                             \n\t"
 #endif
 #define R_DRAWSPAN_PIXEL \
@@ -980,23 +977,6 @@ void R_DrawSpansPotato (const spanrec_t* r, const spanrec_t* end, const byte* so
 	R_DrawSpanRec (r, source, 2);
 }
 #endif
-
-void R_DrawSpan (void)
-{
-    R_DrawSpanAt (0);
-}
-
-// Low detail: view columns are two screen columns wide
-void R_DrawSpanLow (void)
-{
-    R_DrawSpanAt (1);
-}
-
-// Potato detail: four screen columns wide
-void R_DrawSpanPotato (void)
-{
-    R_DrawSpanAt (2);
-}
 #else
 // Without USEASM: id's loop, each texel 1 << shift screen columns wide.
 // (id's low-detail version doubled ds_x1 / ds_x2 before counting, so drew
@@ -1045,23 +1025,24 @@ static inline __attribute__((always_inline)) void R_DrawSpanAt (const int shift)
 	yfrac += ystep; 
     } while (count--); 
 }
+#endif
 
 void R_DrawSpan (void)
 {
     R_DrawSpanAt (0);
 }
 
+// Low detail: view columns are two screen columns wide
 void R_DrawSpanLow (void)
 {
     R_DrawSpanAt (1);
 }
 
+// Potato detail: four screen columns wide
 void R_DrawSpanPotato (void)
 {
     R_DrawSpanAt (2);
 }
-#endif
-
 
 
 // UNUSED.
@@ -1135,7 +1116,6 @@ void R_DrawSpan (void)
     } 
 } 
 #endif
-
 
 
 //

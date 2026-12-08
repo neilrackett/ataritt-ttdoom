@@ -33,6 +33,8 @@ CC = m68k-atari-$(TOOLCHAIN)-gcc
 NM = m68k-atari-$(TOOLCHAIN)-nm
 
 .DEFAULT_GOAL := all
+# A recipe that fails (a link check included) removes its target
+.DELETE_ON_ERROR:
 .PHONY: all clean stdoom ttdoom sidecart
 # With sidecart, the other goals are for sidecart/Makefile (make sidecart
 # debug). Only then: make applies no pattern rule to a phony goal.
@@ -287,15 +289,14 @@ ALIGN_FRONT_CHECK = $(NM) -n -t d $(1) | awk \
 	 /atari_align_front$$/ { k = $$1 - a; f = 1 } \
 	 END { if (!f || k) { print "*** atari_align_front is " k " bytes into the text: it must be first"; exit 1 } }'
 
-# TTDOOM links the C library, libm and libgcc built for a 68000, which run
-# on any 68020 to 68060. Neither toolchain has a soft-float build of them
-# for the 68020-60, and their 68020-60 ones are 68882 code (printf's and
-# scanf's floating point, libgcc's long doubles, libm): linked, if never
-# reached, and a Falcon without an FPU can't run it. The library folders
-# for no -m68020-60 (with FASTCALL=1, the fastcall ones) go ahead of the
-# driver's own. FPU_CHECK reads the link's map and fails if any archive
-# member came from a 68020-60 folder. (Disassembling the program can't
-# tell: switch tables and data in the text decode as F-line instructions.)
+# TTDOOM links the C library and libgcc (gcc 13: libm too) from the 68000
+# folders, which run on any 68020-60: there are no soft-float 68020-60
+# ones, and those for -m68020-60 are 68882 code. Their -L goes ahead of the
+# driver's own. (The link keeps -m68020-60: without it gcc 13's LTO hands
+# its assembler -m68040 and -mcpu=68000 together.) FPU_CHECK fails the link
+# if its map has a library member from a 68020-60 folder; the start files
+# still come from there, and hold no 68882 code. See AGENTS.md, "TTDOOM
+# links the 68000 C library".
 LIBS68000 = -L$(dir $(shell $(CC) $(FASTCALLFLAG) -print-file-name=libc.a)) \
 	-L$(dir $(shell $(CC) $(FASTCALLFLAG) -print-libgcc-file-name))
 FPU_CHECK = awk \
