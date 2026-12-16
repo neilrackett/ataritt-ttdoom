@@ -1079,7 +1079,7 @@ void I_ResumeSong (int handle)
 {
   //printf("I_ResumeSong %d\n", handle);
   ymmusic_cmd_nr_begin++;
-  ymmusic_state_cmd |= ~YMMUSIC_PLAY;
+  ymmusic_state_cmd |= YMMUSIC_PLAY;
   ymmusic_cmd_nr_end++;
 }
 
