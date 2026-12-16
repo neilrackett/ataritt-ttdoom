@@ -3,10 +3,11 @@
 //
 // Xpad (github.com/neilrackett/atarist-xpad) is a block of pad state that
 // a provider publishes through the cookie jar: Bluetooth pads through a
-// SidecarTridge (MD/Sidepad) or the serial port (COMpad), Jaguar pads in
-// the STE and Falcon enhanced ports (XPADSTE), and so on. STDOOM reads
-// the IKBD itself (i_video.c replaces the ACIA vector), so a provider's
-// joystick and mouse injection never reaches it: it reads the block.
+// SidecarTridge (MD/SideBlaster, formerly MD/Sidepad) or the serial port
+// (COMpad), Jaguar pads in the STE and Falcon enhanced ports (XPADSTE),
+// and so on. STDOOM reads the IKBD itself (i_video.c replaces the ACIA
+// vector), so a provider's joystick and mouse injection never reaches
+// it: it reads the block.
 //
 // The pad drives Doom through its own key bindings, the reverse of
 // Xpad's keyboard driver (DOOM's default controls): the d-pad is the

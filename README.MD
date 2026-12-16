@@ -47,11 +47,11 @@ Welcome to TTDOOM: full screen, full colour DOOM on the Atari TT or Falcon, with
 
 The joystick goes in port 1. Gamepads work through any
 [Xpad](https://github.com/neilrackett/atarist-xpad) provider, such as COMpad,
-MD/Sidepad or a Jaguar pad in a Falcon's enhanced port; the left stick strafes
-on an analogue pad. In the menus the d-pad moves, south selects and east goes
-back. Pad buttons follow your key bindings, so redefining a key in
-`doomrc.cfg` moves its button too. Start TTDOOM with `-noxpad` to ignore any
-provider.
+MD/SideBlaster (formerly MD/Sidepad) or a Jaguar pad in a Falcon's enhanced
+port; the left stick strafes on an analogue pad. In the menus the d-pad
+moves, south selects and east goes back. Pad buttons follow your key
+bindings, so redefining a key in `doomrc.cfg` moves its button too. Start
+TTDOOM with `-noxpad` to ignore any provider.
 
 ## Detail levels
 
