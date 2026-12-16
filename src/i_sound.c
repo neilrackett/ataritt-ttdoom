@@ -785,9 +785,9 @@ void I_UpdateSound( void )
   if (oplmusic_on)
   {
 #ifdef __M68020__
-    oplmusic_mix(mixacc, SAMPLECOUNT, true);
+    oplmusic_mix(mixacc, SAMPLECOUNT);
 #else
-    oplmusic_mix((short*) mixbuffer, SAMPLECOUNT, true);
+    oplmusic_mix((short*) mixbuffer, SAMPLECOUNT);
 #endif
     num_active_channels++;
   }
@@ -1085,10 +1085,6 @@ void I_ShutdownMusic(void)	{ }
 void I_PlaySong(int handle, int looping)
 {
   //printf("I_PlaySong %d %d\n", handle, looping);
-  if (oplmusic_on) {
-    oplmusic_play(looping);
-    return;
-  }
   ymmusic_cmd_nr_begin++;
   ymmusic_state_cmd = YMMUSIC_PLAY | (looping?YMMUSIC_LOOP:0);
   ymmusic_cmd_nr_end++;
@@ -1097,10 +1093,6 @@ void I_PlaySong(int handle, int looping)
 void I_PauseSong (int handle)
 {
   //printf("I_PauseSong %d\n", handle);
-  if (oplmusic_on) {
-    oplmusic_pause(true);
-    return;
-  }
   ymmusic_cmd_nr_begin++;
   ymmusic_state_cmd &= ~YMMUSIC_PLAY;
   ymmusic_cmd_nr_end++;
@@ -1109,10 +1101,6 @@ void I_PauseSong (int handle)
 void I_ResumeSong (int handle)
 {
   //printf("I_ResumeSong %d\n", handle);
-  if (oplmusic_on) {
-    oplmusic_pause(false);
-    return;
-  }
   ymmusic_cmd_nr_begin++;
   ymmusic_state_cmd |= YMMUSIC_PLAY;
   ymmusic_cmd_nr_end++;
@@ -1121,10 +1109,6 @@ void I_ResumeSong (int handle)
 void I_StopSong(int handle)
 {
   //printf("I_StopSong %d\n", handle);
-  if (oplmusic_on) {
-    oplmusic_stop();
-    return;
-  }
   ymmusic_cmd_nr_begin++;
   ymmusic_state_cmd &= ~YMMUSIC_PLAY;
   ymmusic_state_cmd |= YMMUSIC_STOP;
@@ -1134,10 +1118,6 @@ void I_StopSong(int handle)
 void I_UnRegisterSong(int handle)
 {
   //printf("I_UnRegisterSong %d\n", handle);
-  if (oplmusic_on) {
-    oplmusic_register(NULL);
-    return;
-  }
   ymmusic_cmd_nr_begin++;
   ymmusic_data_cmd = NULL;
   ymmusic_state_cmd = 0;
@@ -1147,10 +1127,6 @@ void I_UnRegisterSong(int handle)
 int I_RegisterSong(void* data)
 {
   //printf("I_RegisterSong %p\n", data);
-  if (oplmusic_on) {
-    oplmusic_register(data);
-    return 1;
-  }
   ymmusic_cmd_nr_begin++;
   ymmusic_data_cmd = data;
   ymmusic_state_cmd = 0;
@@ -1161,8 +1137,6 @@ int I_RegisterSong(void* data)
 // Is the song playing?
 int I_QrySongPlaying(int handle)
 {
-  if (oplmusic_on)
-    return oplmusic_playing();
   return ymmusic_state & YMMUSIC_PLAY;
 }
 

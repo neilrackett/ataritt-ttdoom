@@ -24,18 +24,14 @@ void oplmusic_close(void);
 
 // The sound VBL: plays the song's events up to now.
 void oplmusic_update(void);
-// The mixer: the music's next n frames into out, written if first, else
-// added. Every mix, even while the music is silent: the reads are what
-// keep it going.
-void oplmusic_mix(short *out, short n, boolean first);
+// The mixer: the music's next n frames (n > 0) written into out, which
+// the effects then add to. Every mix, even while the music is silent: the
+// reads are what keep it going.
+void oplmusic_mix(short *out, short n);
 // 0-15, as the menu's slider.
 void oplmusic_volume(int volume);
 
-// The game's side, as I_RegisterSong and the rest.
-void oplmusic_register(void *data);
-void oplmusic_play(boolean looping);
-void oplmusic_pause(boolean paused);
-void oplmusic_stop(void);
-boolean oplmusic_playing(void);
+// The song commands are the YM player's (atari_ym.h), which I_PlaySong and
+// the rest write whichever plays.
 
 #endif // ATARI_OPL_H

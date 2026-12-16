@@ -32,11 +32,14 @@
 //   the song has them, not bunched to the VBL.
 //
 
+#include <mint/sysvars.h>
+
 #include "doomdef.h"
 #include "m_swap.h"
 #include "w_wad.h"
 #include "z_zone.h"
 #include "atari_opl.h"
+#include "atari_ym.h"
 
 #define ADLIB_IMPLEMENTATION
 #include "adlib.h"
@@ -266,8 +269,9 @@ static channel_t channels[NUM_CHANNELS];
 // EmuMD), so it is scaled by volume/16, not the effects' volume/32. With
 // both at 8 the music is then about 6 dB under a fight's effects (12 dB
 // at volume/32), and at 15 it peaks near 77, where one effect at full
-// volume reaches about 60.
-static short music_word[256];
+// volume reaches about 60. Indexed by the signed byte (music_word).
+static short music_tab[256];
+#define music_word (music_tab + 128)
 static signed char read_buf[OPLMUSIC_MAX_FRAMES];
 
 // ---- The voices, as Chocolate Doom's ----------------------------------
@@ -432,8 +436,9 @@ static unsigned int FrequencyForVoice(voice_t *voice)
     if (freq_index < 284)
         return frequency_curve[freq_index];
 
-    sub_index = (freq_index - 284) % (12 * 32);
-    octave = (freq_index - 284) / (12 * 32);
+    // In 16 bits, unsigned, so the 68000 needs no library divide
+    sub_index = (unsigned short)(freq_index - 284) % (12 * 32);
+    octave = (unsigned short)(freq_index - 284) / (12 * 32);
 
     // Only three bits of octave
     if (octave >= 7)
@@ -644,8 +649,6 @@ static void InitRegisters(void)
     for (r = 1; r < 0x40; ++r)
         adlib_write(r, 0x00);
 
-    adlib_write(0x04, 0x60);    // reset both timers
-    adlib_write(0x04, 0x80);
     adlib_write(0x01, 0x20);    // waveform select on
 }
 
@@ -663,25 +666,18 @@ static void AllOff(void)
 #define UNITS_A_HZ200   7
 #define UNITS_A_TICK    10
 
-#define STATE_PLAY      1
-#define STATE_LOOP      2
-#define STATE_PAUSE     4
-
-// Set by the game; taken by the VBL when cmd_end has caught up with
-// cmd_begin, so never half-written.
-static void *volatile cmd_data;
-static volatile unsigned short cmd_state;
-static volatile unsigned short cmd_begin, cmd_end;
-
-// The VBL's.
+// The game's commands are the YM player's (atari_ym.h), which
+// I_RegisterSong and the rest write for either; taken when
+// ymmusic_cmd_nr_end has caught up with _begin, so never half-written.
 static unsigned short cmd_ack;
 static void *cur_data;
-static unsigned short cur_state;
-static const byte *song_start, *song_end, *song_pos;
+static unsigned short cur_state;    // YMMUSIC_PLAY, _LOOP, _STOP
+static const byte *song_start, *song_end;
+static const byte *song_pos;    // NULL: the next play starts at the top
 static boolean playing;         // a song is under way, not ended
 static long wait;               // units to the next events
-static long last_hz;            // _hz_200 at the last VBL
-static long us_rem;             // sevenths of a microsecond not yet passed on
+static unsigned long last_hz;   // _hz_200 at the last VBL
+static unsigned long us_rem;    // sevenths of a microsecond not passed on
 
 static void Restart(void)
 {
@@ -694,7 +690,7 @@ static void StartSong(void)
 {
     const byte *data = cur_data;
 
-    song_start = NULL;
+    song_start = song_pos = NULL;
     playing = false;
     if (data && data[0] == 'M' && data[1] == 'U' && data[2] == 'S'
         && data[3] == 0x1a)
@@ -773,7 +769,7 @@ static long RunEvents(void)
     }
 
 end:
-    if (!(cur_state & STATE_LOOP))
+    if (!(cur_state & YMMUSIC_LOOP))
     {
         playing = false;
         return 0;
@@ -786,47 +782,52 @@ end:
 
 static void Delay(long units)
 {
-    long t;
+    unsigned long t, us;
 
     if (units <= 0)
         return;
-    t = units * 5000 + us_rem;
-    adlib_delay_us(t / 7);
-    us_rem = t % 7;
+    // Unsigned: one library divide on a 68000, not a divide and a modulo
+    t = (unsigned long)units * 5000 + us_rem;
+    us = t / 7;
+    us_rem = t - us * 7;
+    adlib_delay_us(us);
 }
 
 static void TakeCommands(void)
 {
     unsigned short was = cur_state;
 
-    if (cmd_end == cmd_ack || cmd_end != cmd_begin)
+    if (ymmusic_cmd_nr_end == cmd_ack
+     || ymmusic_cmd_nr_end != ymmusic_cmd_nr_begin)
         return;
-    cmd_ack = cmd_end;
+    cmd_ack = ymmusic_cmd_nr_end;
+    cur_state = ymmusic_state_cmd;
 
-    if (cmd_data != cur_data)
+    if (ymmusic_data_cmd != cur_data)
     {
         AllOff();
-        cur_data = cmd_data;
+        cur_data = ymmusic_data_cmd;
         StartSong();
-        was = 0;
     }
-    cur_state = cmd_state;
 
-    if (!(cur_state & STATE_PLAY))
+    if (cur_state & YMMUSIC_PLAY)
     {
-        if (was & STATE_PLAY)
-            AllOff();
+        // From the top, unless this is the end of a pause
+        if (!song_pos)
+        {
+            Restart();
+            playing = song_start != NULL;
+        }
+    }
+    else if (cur_state & YMMUSIC_STOP)
+    {
+        AllOff();
+        song_pos = NULL;
         playing = false;
-        return;
     }
-    if (!(was & STATE_PLAY))
+    else if (was & YMMUSIC_PLAY)
     {
-        Restart();
-        playing = song_start != NULL;
-    }
-    // Pausing silences all but the drums, as Doom does
-    if ((cur_state & STATE_PAUSE) && !(was & STATE_PAUSE))
-    {
+        // Paused: all but the drums go quiet, as in Doom
         int i;
         for (i = 0; i < NUM_VOICES; i++)
         {
@@ -839,7 +840,7 @@ static void TakeCommands(void)
 
 void oplmusic_update(void)
 {
-    long now = *(volatile long *)0x4ba;     // _hz_200
+    unsigned long now = *_hz_200;
     long avail = (now - last_hz) * UNITS_A_HZ200;
 
     last_hz = now;
@@ -847,7 +848,7 @@ void oplmusic_update(void)
 
     // Every unit of time is passed on, playing or not, so the OPL's
     // clock stays with the ST's
-    if (playing && !(cur_state & STATE_PAUSE))
+    if (playing && (cur_state & YMMUSIC_PLAY))
     {
         while (playing && wait <= avail)
         {
@@ -861,17 +862,24 @@ void oplmusic_update(void)
     Delay(avail);
 }
 
-void oplmusic_mix(short *out, short n, boolean first)
+void oplmusic_mix(short *out, short n)
 {
-    const unsigned char *in = (const unsigned char *)read_buf;
+    const signed char *in = read_buf;
+    short s;
 
     adlib_read(read_buf, n);
-    if (first)
-        while (n--)
-            *out++ = music_word[*in++];
-    else
-        while (n--)
-            *out++ += music_word[*in++];
+    // 44 cycles a frame on a 68000; gcc's C loop took 74
+    asm volatile (
+        "subq.w  #1,%[n]                    \n\t"
+        "0:                                 \n\t"
+        "move.b  (%[in])+,%[s]              \n\t"
+        "ext.w   %[s]                       \n\t"
+        "add.w   %[s],%[s]                  \n\t"
+        "move.w  (%[tab],%[s].w),(%[out])+  \n\t"
+        "dbra    %[n],0b                    \n\t"
+        : [out] "+a" (out), [in] "+a" (in), [s] "=&d" (s), [n] "+d" (n)
+        : [tab] "a" (music_word)
+        : "cc", "memory");
 }
 
 void oplmusic_volume(int volume)
@@ -882,9 +890,9 @@ void oplmusic_volume(int volume)
         volume = 0;
     if (volume > 15)
         volume = 15;
-    for (i = 0; i < 256; i++)
+    for (i = -128; i < 128; i++)
     {
-        int v = (signed char)i * volume / 16;
+        int v = i * volume / 16;
         music_word[i] = (short)((v << 8) | (v & 0xff));
     }
 }
@@ -913,7 +921,7 @@ boolean oplmusic_open(int hz)
     InitRegisters();
     InitVoices();
     InitChannels();
-    last_hz = *(volatile long *)0x4ba;
+    last_hz = *_hz_200;
     oplmusic_on = true;
     return true;
 }
@@ -925,43 +933,4 @@ void oplmusic_close(void)
         adlib_close();
         oplmusic_on = false;
     }
-}
-
-// ---- The game's side -------------------------------------------------
-
-void oplmusic_register(void *data)
-{
-    cmd_begin++;
-    cmd_data = data;
-    cmd_state = 0;
-    cmd_end++;
-}
-
-void oplmusic_play(boolean looping)
-{
-    cmd_begin++;
-    cmd_state = STATE_PLAY | (looping ? STATE_LOOP : 0);
-    cmd_end++;
-}
-
-void oplmusic_pause(boolean paused)
-{
-    cmd_begin++;
-    if (paused)
-        cmd_state |= STATE_PAUSE;
-    else
-        cmd_state &= ~STATE_PAUSE;
-    cmd_end++;
-}
-
-void oplmusic_stop(void)
-{
-    cmd_begin++;
-    cmd_state = 0;
-    cmd_end++;
-}
-
-boolean oplmusic_playing(void)
-{
-    return playing;
 }

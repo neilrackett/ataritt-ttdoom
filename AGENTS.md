@@ -162,18 +162,23 @@ the YM player (`atari_ym.c`) plays, as before.
   them, and every unit is passed on whether a song plays or not, so the
   OPL's clock stays with the ST's. MD/SideBlaster plays each write about
   143 ms after the VBL that queued it, at its exact time.
-- **Commands from the game** (`I_PlaySong` etc.) are taken by the VBL
-  through a begin/end counter pair, as the YM player's are, so it never
-  sees half a command.
+- **Commands from the game** are the YM player's: `I_PlaySong` and the
+  rest write `ymmusic_*_cmd` (`atari_ym.h`) whichever plays, and the
+  OPL's VBL takes them through the same begin/end counter pair. PLAY
+  clear is a pause (all but the drums keyed off, the place kept) unless
+  STOP is set or the song changed.
 - **Needs MD/SideBlaster's ETV hook mode, the default.** The sound VBL
   replaces `$70` without chaining, so in VBL mode (`H` in its terminal)
   the resident's hook never runs: no music, and no pad either.
 - **Closing:** `I_ShutdownSound` closes it, because `I_Error` doesn't
   call `I_ShutdownMusic`. A program that ends without closing is closed
   by the resident anyway.
-- **Not measured:** the CPU cost. It is a 256-frame copy a VBL, plus
-  the resident's copy into RAM (about 1.2% of an 8 MHz ST, per
-  md-sidepad).
+- **CPU cost, counted, not measured:** `oplmusic_mix`'s asm loop is 44
+  cycles a frame on a 68000, about 11,300 a VBL (7% of an 8 MHz ST; gcc
+  4.6's C loop was 74 a frame), plus the resident's copy into RAM (about
+  1.2%, per md-sidepad). `Delay` and `FrequencyForVoice` divide unsigned,
+  so the 68000 makes one library call rather than libgcc's signed divide
+  and modulo.
 - **Tested** on 2026-12-16, in EmuMD:
   - TTDOOM (gcc 13 + LTO) on a TT with TOS 3.06, its title music and
     demo 1's E1M5;
