@@ -123,6 +123,80 @@ Anything that reads or publishes Xpad: read
   its buffers' addresses, then Hatari's `w l <addr> <buttons>` (and `w` for
   the stick bytes at +4..+7) through the command FIFO drives it.
 
+## OPL music (MD/SideBlaster)
+
+With MD/SideBlaster on the cartridge port, both programs play the
+music as DOS Doom did on an AdLib or Sound Blaster: the MUS lumps on an
+OPL2, with the instruments in the WAD's `GENMIDI` lump. Without it,
+the YM player (`atari_ym.c`) plays, as before.
+
+- `src/atari_opl.c` is Chocolate Doom's `i_oplmusic.c` (GPL-2.0-or-later),
+  driven by the MUS events themselves rather than through MIDI. It
+  keeps DMX's behaviour as Doom 1.9 used it: nine voices, double-voice
+  instruments taking two, and the voice of the highest channel playing
+  taken when none is free. Pausing keys off all but the drums. Dropped:
+  the OPL3, which would be stereo that this mono mix can't carry, and
+  the crash emulation of older versions.
+- `src/adlib.h` and `src/blaster.h` are md-sidepad's
+  (`target/atarist/blaster/src`), BSD-2-Clause, copied unchanged. Change
+  them there and copy them again, never here.
+- **Found** in `I_Init` (`oplmusic_detect`), before `Super`: `adlib_init`
+  reads the cookie jar through `Supexec`. **Opened** in `I_InitMusic` only
+  if the DMA's effects are running (`sndbuffers`) and the WAD has
+  `GENMIDI`. Its sound comes back through the effects' DMA, so without the
+  DMA the YM plays.
+- **Output:** `ADLIB_OUT_MIX` at 12,517 Hz, mono signed bytes.
+  `I_UpdateSound` takes a buffer's 256 frames with `adlib_read` and writes
+  them into the mix first, and the effects add to that. The music counts
+  as an active channel, so the zero-buffer shortcut is never taken while
+  the OPL is open.
+  - **Volume:** a byte times `volume/16` (`music_word`), twice the
+    effects' `volume/32`, because the OPL's mix leaves itself headroom:
+    Doom's music peaked at about 82 of 128 in EmuMD. With both at 8, the
+    music is about 6 dB under a fight's effects (12 dB at `volume/32`).
+    At 15 it peaks near 77. Nothing limits the mix: as before, loud
+    effects together can wrap a byte.
+- **Timing:** the sound VBL calls `oplmusic_update`. Time is counted in
+  1/1400 s: `_hz_200` gives 7 a tick, a MUS tick (140 Hz) is 10. The
+  events due since the last VBL go out with `adlib_delay_us` between
+  them, and every unit is passed on whether a song plays or not, so the
+  OPL's clock stays with the ST's. MD/SideBlaster plays each write about
+  143 ms after the VBL that queued it, at its exact time.
+- **Commands from the game** (`I_PlaySong` etc.) are taken by the VBL
+  through a begin/end counter pair, as the YM player's are, so it never
+  sees half a command.
+- **Needs MD/SideBlaster's ETV hook mode, the default.** The sound VBL
+  replaces `$70` without chaining, so in VBL mode (`H` in its terminal)
+  the resident's hook never runs: no music, and no pad either.
+- **Closing:** `I_ShutdownSound` closes it, because `I_Error` doesn't
+  call `I_ShutdownMusic`. A program that ends without closing is closed
+  by the resident anyway.
+- **Not measured:** the CPU cost. It is a 256-frame copy a VBL, plus
+  the resident's copy into RAM (about 1.2% of an 8 MHz ST, per
+  md-sidepad).
+- **Tested** on 2026-12-16, in EmuMD:
+  - TTDOOM (gcc 13 + LTO) on a TT with TOS 3.06, its title music and
+    demo 1's E1M5;
+  - STDOOM on an STE with TOS 1.62, its title music.
+
+  In plain Hatari, TTDOOM still plays the YM. Not yet run on hardware.
+- **Testing in EmuMD:** from md-sidepad, put the program and the WAD in a
+  folder and run:
+
+  ```bash
+  emu/emumd/tools/mdfw run --headless --no-user-config --frames 3000 \
+      --tos $TOS/tos306uk.img --machine tt --harddrive DIR --record X.avi \
+      -O pads=$PWD/emu/pads.txt -- --mmu off --monitor vga --memsize 2 \
+      --ttram 4 --addr24 off --fast-forward off --conout 2 \
+      --auto 'C:\TTDOOM.TOS' --alert-level fatal
+  ```
+
+  The pads let the terminal's countdown go to the desktop. Keep
+  fast-forward off: the OPL renders on a host thread that a
+  fast-forwarded ST outruns. A `DOOMRC.CFG` in DIR with `sfx_volume 0`
+  records the music alone. The title holds for about 12 s with D_INTRO
+  played once, so silence before demo 1 is Doom's, not a fault.
+
 ## TTDOOM (TT / Falcon) — notes
 
 - **Target:** a TT030 with 2 MB ST-RAM and 4 MB TT-RAM. Program (~850K),

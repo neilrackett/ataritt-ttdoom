@@ -62,6 +62,7 @@ rcsid[] = "$Id: i_unix.c,v 1.5 1997/02/03 22:45:10 b1 Exp $";
 #include "m_swap.h"
 #include "w_wad.h"
 #include "atari_ym.h"
+#include "atari_opl.h"
 
 #include "doomdef.h"
 
@@ -104,6 +105,8 @@ static int flag = 0;
 // It is 1 for 8bit times 2 for two channels.
 #define BUFMUL                  2
 #define MIXBUFFERSIZE		(SAMPLECOUNT*BUFMUL)
+// The OPL's music is mixed a buffer at a time
+typedef char oplmusic_frames_fit[SAMPLECOUNT <= OPLMUSIC_MAX_FRAMES ? 1 : -1];
 
 // Atari STE DMA sound hardware registers
 static volatile unsigned char *pDmaSndCtrl = (void*) 0xff8901;
@@ -481,6 +484,8 @@ void I_SetMusicVolume(int volume)
   snd_MusicVolume = volume;
   // Now set volume on output device.
   // Whatever( snd_MusciVolume );
+  // The OPL's is the mixer's (the YM's player reads snd_MusicVolume)
+  oplmusic_volume(volume);
 }
 
 
@@ -775,6 +780,18 @@ void I_UpdateSound( void )
 #endif
 
   short num_active_channels = 0;
+
+  // The OPL's music, first: it is written, and the effects add to it
+  if (oplmusic_on)
+  {
+#ifdef __M68020__
+    oplmusic_mix(mixacc, SAMPLECOUNT, true);
+#else
+    oplmusic_mix((short*) mixbuffer, SAMPLECOUNT, true);
+#endif
+    num_active_channels++;
+  }
+
   for (short chan = 0; chan < NUM_CHANNELS; chan++)
   {
     if (channels[chan])
@@ -911,7 +928,10 @@ void I_ShutdownSound(void)
 #ifdef SNDINTR
   if (!nosfx || !nomusic) I_SoundDelTimer();
 #endif
-  
+  // Here rather than in I_ShutdownMusic, which I_Error doesn't call; and
+  // after the VBL, which plays it, is gone
+  oplmusic_close();
+
   // Only if DMA sound was started: I_Error calls this too, maybe before
   // I_InitSound, and an ST without DMA sound has no such register
   if (sndbuffers) {
@@ -1051,6 +1071,9 @@ I_InitSound()
 void I_InitMusic(void)		{
   if (nomusic) {
     fprintf(stderr, "I_InitMusic: nomusic\n");
+  } else if (sndbuffers && oplmusic_open(12517)) {
+    // MD/SideBlaster's OPL, at the DMA's rate, into the effects' mixer
+    fprintf(stderr, "I_InitMusic: OPL (MD/SideBlaster), GENMIDI\n");
   } else {
     fprintf(stderr, "I_InitMusic: [        ]\033D\033D\033D\033D\033D\033D\033D\033D\033D");
     ymmusic_init();
@@ -1062,6 +1085,10 @@ void I_ShutdownMusic(void)	{ }
 void I_PlaySong(int handle, int looping)
 {
   //printf("I_PlaySong %d %d\n", handle, looping);
+  if (oplmusic_on) {
+    oplmusic_play(looping);
+    return;
+  }
   ymmusic_cmd_nr_begin++;
   ymmusic_state_cmd = YMMUSIC_PLAY | (looping?YMMUSIC_LOOP:0);
   ymmusic_cmd_nr_end++;
@@ -1070,6 +1097,10 @@ void I_PlaySong(int handle, int looping)
 void I_PauseSong (int handle)
 {
   //printf("I_PauseSong %d\n", handle);
+  if (oplmusic_on) {
+    oplmusic_pause(true);
+    return;
+  }
   ymmusic_cmd_nr_begin++;
   ymmusic_state_cmd &= ~YMMUSIC_PLAY;
   ymmusic_cmd_nr_end++;
@@ -1078,6 +1109,10 @@ void I_PauseSong (int handle)
 void I_ResumeSong (int handle)
 {
   //printf("I_ResumeSong %d\n", handle);
+  if (oplmusic_on) {
+    oplmusic_pause(false);
+    return;
+  }
   ymmusic_cmd_nr_begin++;
   ymmusic_state_cmd |= YMMUSIC_PLAY;
   ymmusic_cmd_nr_end++;
@@ -1086,6 +1121,10 @@ void I_ResumeSong (int handle)
 void I_StopSong(int handle)
 {
   //printf("I_StopSong %d\n", handle);
+  if (oplmusic_on) {
+    oplmusic_stop();
+    return;
+  }
   ymmusic_cmd_nr_begin++;
   ymmusic_state_cmd &= ~YMMUSIC_PLAY;
   ymmusic_state_cmd |= YMMUSIC_STOP;
@@ -1095,6 +1134,10 @@ void I_StopSong(int handle)
 void I_UnRegisterSong(int handle)
 {
   //printf("I_UnRegisterSong %d\n", handle);
+  if (oplmusic_on) {
+    oplmusic_register(NULL);
+    return;
+  }
   ymmusic_cmd_nr_begin++;
   ymmusic_data_cmd = NULL;
   ymmusic_state_cmd = 0;
@@ -1104,6 +1147,10 @@ void I_UnRegisterSong(int handle)
 int I_RegisterSong(void* data)
 {
   //printf("I_RegisterSong %p\n", data);
+  if (oplmusic_on) {
+    oplmusic_register(data);
+    return 1;
+  }
   ymmusic_cmd_nr_begin++;
   ymmusic_data_cmd = data;
   ymmusic_state_cmd = 0;
@@ -1114,6 +1161,8 @@ int I_RegisterSong(void* data)
 // Is the song playing?
 int I_QrySongPlaying(int handle)
 {
+  if (oplmusic_on)
+    return oplmusic_playing();
   return ymmusic_state & YMMUSIC_PLAY;
 }
 
@@ -1156,7 +1205,10 @@ __attribute__((interrupt)) void vbl_interrupt() {
   //volatile unsigned short *reg = (unsigned short*) 0xff8240;
   //unsigned short old = *reg;
   //*reg = 0x000f;
-  if (!nomusic) ymmusic_update();
+  if (!nomusic) {
+    if (oplmusic_on) oplmusic_update();
+    else ymmusic_update();
+  }
   //*reg = 0x0f00;
   if (!nosfx) {
     if (!flag) {

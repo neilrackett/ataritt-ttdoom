@@ -26,7 +26,7 @@ Welcome to TTDOOM: full screen, full colour DOOM on the Atari TT or Falcon, with
 - 320x240 in 256 colours
 - Zoomed mode for higher performance (activate by reducing window size using = key or menu)
 - DMA sound effects
-- YM-2149 music
+- YM-2149 music, or [MD/SideBlaster](https://neilrackett.com/atarist/md-sideblaster)'s OPL playing it as DOS Doom did on an AdLib or Sound Blaster, if your SidecarTridge Multi-device runs it
 - The TT's internal speaker is switched off while you play (back on when you quit), so sound comes from the audio outputs only
 - Network gameplay not supported
 
@@ -104,3 +104,8 @@ They help a little, but If you really want to run DOOM on an ST, download [MD/DO
 
 Controller input via Xpad, Copyright (c) 2026 Neil Rackett,
 BSD-2-Clause. See [its licence](https://github.com/neilrackett/atarist-xpad/blob/v1.1.12/LICENSE).
+
+OPL music: the voices from [Chocolate Doom](https://github.com/chocolate-doom/chocolate-doom)'s
+`i_oplmusic.c`, Copyright (C) 2005-2014 Simon Howard, GPL-2.0-or-later.
+`adlib.h` and `blaster.h`, Copyright (c) 2026 Neil Rackett, BSD-2-Clause
+(the licence is in each).

@@ -47,6 +47,7 @@ rcsid[] = "$Id: m_bbox.c,v 1.1 1997/02/03 22:45:10 b1 Exp $";
 #endif
 #include "i_system.h"
 #include "i_xpad.h"
+#include "atari_opl.h"
 #ifdef TTDOOM
 #include "atari_vmode.h"
 #endif
@@ -235,6 +236,9 @@ void I_Init (void)
     long super_ret;
     // Xpad's discovery uses Supexec: before entering supervisor mode
     I_InitXpad();
+    // So does MD/SideBlaster's OPL's (the cookie only: I_InitMusic opens it)
+    if (oplmusic_detect())
+        printf("I_Init: MD/SideBlaster's OPL found.\n");
     printf("I_Init: Enabling supervisor mode.\n");
     super_ret = Super(0L);
     old_super_stack = super_ret;

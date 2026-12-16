@@ -142,6 +142,7 @@ OBJS=				\
 		$(OBJDIR)/atari_checkcpu.o	\
 		$(OBJDIR)/atari_sfp004.o	\
 		$(OBJDIR)/atari_ym.o		\
+		$(OBJDIR)/atari_opl.o		\
 		$(OBJDIR)/i_xpad.o		\
 		$(OBJDIR)/xpad.o		\
 		$(OBJDIR)/doomdef.o		\
