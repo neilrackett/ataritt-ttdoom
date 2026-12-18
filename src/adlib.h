@@ -159,7 +159,7 @@ static inline const struct blaster_levels *adlib_levels(void) {
 const struct blaster_api *adlib_api;
 int adlib_latch;
 
-/* The first SBLA with an OPL: the DMA emulator, BLASTER.PRG, publishes
+/* The first SBLA with an OPL: the DMA emulator, DMAEMU.PRG, publishes
  * one without (version 1). In supervisor mode, for the jar. */
 static long adlibFind(void) {
   const uint32_t *c = *(const uint32_t *volatile *)0x5A0;
