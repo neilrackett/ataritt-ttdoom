@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <mint/osbind.h>
 #include <mint/cookie.h>
 
@@ -78,12 +79,12 @@ void atari_enable_megaste_turbo(void)
          */
         *ctrlb = MEGASTE_16MHZ_CACHE;
 
-        Cconws("Mega STe: ");
+        printf("Mega STe: ");
         if (*ctrlb & MEGASTE_CTRL_CACHE_BIT) {
-            Cconws("16MHz + cache on\r\n");
+            printf("16MHz + cache on\n");
             (void)atari_is_megaste_16mhz_cache();
         } else {
-            Cconws("could not lock 16MHz+cache\r\n");
+            printf("could not lock 16MHz+cache\n");
         }
     }
 }
@@ -138,10 +139,12 @@ void atari_restore_tt_speaker(void)
     Offgibit(0xff & ~PSG_SPEAKER_OFF);
 }
 
-// This function is mainly for suppressing mintlib's CPU and FPU detection, but we can also print some 
-void _checkcpu() {
+static int cpu_passed = 0;	// an int: a char puts the statics after it 2 bytes off a long
+
+// What _checkcpu found, for the start-up text: it runs before main, where
+// it isn't known yet whether there is any (-text)
+void atari_report_cpu(void) {
     long cookie = 0;
-    char m020_detected = 0;
     if (C_FOUND == Getcookie(C__CPU, &cookie)) {
         Cconws("CPU: ");
         if (cookie == 0) Cconws("68000");
@@ -151,7 +154,6 @@ void _checkcpu() {
         else if (cookie == 40) Cconws("68040");
         else if (cookie == 60) Cconws("68060");
         else Cconws("unknown");
-        m020_detected = cookie >= 20;
         Cconws("\r\n");
     } else {
         Cconws("CPU type not detected\r\n");
@@ -175,22 +177,30 @@ void _checkcpu() {
         Cconws("FPU type not detected\r\n");
     }
 
+    if (sfp004_available())
+        Cconws("SFP-004 FPU dispatch enabled\r\n");
+    if (cpu_passed)
+        Cconws("CPU check passed.\r\n");
+}
+
+// This function is mainly for suppressing mintlib's CPU and FPU detection
+void _checkcpu() {
     /* Latch the optional memory-mapped 68882 dispatch path (soft-float fallback
      * when absent — see atari_sfp004.c). */
     sfp004_init();
-    if (sfp004_available())
-        Cconws("SFP-004 FPU dispatch enabled\r\n");
 
     char sufficient = 1;
     #if defined(__mc68020__) || defined(__mc68030__) || defined(__mc68040__) || defined(__mc68060__)
-    sufficient &= m020_detected;
+    long cookie = 0;
+    sufficient &= C_FOUND == Getcookie(C__CPU, &cookie) && cookie >= 20;
     #endif
 
     if (sufficient) {
-        Cconws("CPU check passed.\r\n");
+        cpu_passed = 1;
         return;
     }
 
+    atari_report_cpu();
     Cconws("\r\nDetected hardware does not\r\n");
     Cconws("meet the requirements for\r\n");
     Cconws("running this executable.\r\n\r\n");

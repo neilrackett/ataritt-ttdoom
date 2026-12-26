@@ -441,6 +441,16 @@ s = s.replace(old, """    {
 """ + old, 1)
 p.write_text(s)
 
+# The start-up text in every run, as with -text: under the logo what the
+# benchmark prints before I_Error (BENCH STATE, with -playdemo) goes nowhere
+p = root / "src/d_main.c"
+s = p.read_text()
+if "D_TextWanted" in s:
+    old = "static boolean D_TextWanted (void)\n{\n"
+    assert s.count(old) == 1
+    s = s.replace(old, old + "    return true;\n", 1)
+    p.write_text(s)
+
 # BENCH READS: the lumps read from the WAD while the demo is timed. Doom
 # doesn't precache a level for a demo, so a timedemo reads each texture,
 # flat and sprite when it first comes into view, and again after the zone

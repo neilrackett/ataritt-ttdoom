@@ -39,6 +39,15 @@ void I_InitGraphics (void);
 
 void I_ShutdownGraphics(void);
 
+// Doom's start-up text (atari: i_video.c). I_HideText sends what is printed
+// nowhere; false if this screen can't show the logo, and the text stays.
+// I_StartLogo then sets the game's mode and puts the logo up, until
+// the first picture; not with the text shown. I_ShowText gives the desktop's
+// screen back to print on.
+boolean I_HideText (void);
+void I_StartLogo (void);
+void I_ShowText (void);
+
 // Takes full 8 bit values.
 void I_SetPalette (byte* palette);
 

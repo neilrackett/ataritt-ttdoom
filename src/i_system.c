@@ -328,6 +328,9 @@ void I_Error (char *error, ...)
 {
     va_list	argptr;
 
+    // On the desktop's screen
+    I_ShowText ();
+
     // Message first.
     va_start (argptr,error);
     fprintf (stderr, "Error: ");

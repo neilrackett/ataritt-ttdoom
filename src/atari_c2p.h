@@ -20,6 +20,9 @@ extern void (*set_doom_palette)(const unsigned char *colors);
 void draw_palette_table(unsigned char *st_screen);
 extern void (*install_palette)(const unsigned short *palette);
 extern void (*save_palette)(unsigned short *palette);
+// The ST's 16 colours, before init_c2p_table() has set the two above
+void install_st_palette(const unsigned short *palette);
+void save_st_palette(unsigned short *palette);
 
 // Optional: override low-res (16-pen) dithering weights from a .W16 file.
 // 4116-byte C2P_WeightSet: magic "W16\0", subset[16], weights[256][16].

@@ -24,6 +24,9 @@
 static const char
 rcsid[] = "$Id: i_x.c,v 1.6 1997/02/03 22:45:10 b1 Exp $";
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE	/* fopencookie */
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +40,8 @@ rcsid[] = "$Id: i_x.c,v 1.6 1997/02/03 22:45:10 b1 Exp $";
 
 #include "doomstat.h"
 #include "i_system.h"
+#include "i_sound.h"
+#include "nr_logo.h"
 #include "v_video.h"
 #include "m_argv.h"
 #include "m_bbox.h"
@@ -48,18 +53,33 @@ byte		*st_screen;
 static void *old_interrupt_handler=NULL;
 #ifndef TTDOOM
 static unsigned short old_palette[256];
+static boolean palette_saved;
 #endif
 
+/* The start-up logo and the text it replaces: at the end of the file, as
+ * the PGO profile knows a file's functions by their order in it */
+static boolean logo_up;
+static void (*doom_palette)(const unsigned char *colors);
+static void first_palette(const unsigned char *colors);
+static void end_logo(void);
+#ifdef TTDOOM
+static void set_mode(void);
+#else
+static void init_tables(void);
+#endif
 
 void I_ShutdownGraphics(void)
 {
-    if (old_interrupt_handler) {
+    if (logo_up)
+	end_logo();
+    if (old_interrupt_handler)
         *(void **)0x118 = old_interrupt_handler;
 #ifndef TTDOOM
+    /* Once: I_Error comes here again after I_ShowText, maybe in user mode */
+    if (palette_saved)
         install_palette(old_palette);
-#endif
-    }
-#ifdef TTDOOM
+    palette_saved = false;
+#else
     /* The desktop's mode and colours (no-op if the mode was never set) */
     atari_vmode_restore();
 #endif
@@ -376,9 +396,18 @@ extern const unsigned char subset[16];
 
 void I_InitGraphics(void)
 {
-#ifdef TTDOOM
-    atari_vmode_t vmode;
+    if (logo_up)
+    {
+	/* In the game's mode since I_StartLogo, and the logo stays until the
+	 * first picture is drawn: 1.6 s more on an ST */
+#ifndef TTDOOM
+	if (Getrez() != 7)
+	    init_tables();
 #endif
+	doom_palette = set_doom_palette;
+	set_doom_palette = first_palette;
+	return;
+    }
 
     printf("Replacing keyboard interrupt.\n");
     old_interrupt_handler = *(void**)0x118;
@@ -386,34 +415,17 @@ void I_InitGraphics(void)
 #ifdef TTDOOM
     printf("Setting 320x240 256-colour mode...\n");
     fflush(stdout);
-    /* TT Low or Falcon 8-bit on a fresh screen. Nothing may print after
-     * this: the console writes into the picture. */
-    atari_vmode_set(&vmode);
-    /* Cursor off: the mode change re-enables it, and TOS's VBL blink would
-     * draw over the picture. */
-    (void)Cconws("\33f");
-    st_screen = vmode.screen;
-    init_c2p_8bpp(vmode.stride, vmode.falcon);
+    set_mode();
+#else
+    st_screen = Physbase();
+    init_tables();
+    save_palette(old_palette);
+    palette_saved = true;
+#endif
     /* The C2P's palette grid, a diagnostic: with -devparm only */
     if (devparm)
         draw_palette_table(st_screen);
-#else
-    st_screen = Physbase();
-    printf("Initializing c2p tables...\n");
-    int w16 = M_CheckParm("-w16");
-    if (w16 && w16 + 1 < myargc) {
-        atari_try_install_w16(myargv[w16 + 1]);
-    } else if (w16) {
-        printf("W16: missing file argument for -w16\n");
-    } else {
-        atari_try_install_default_w16();
-    }
-    init_c2p_table();
-    save_palette(old_palette);
-    /* The palette grid is a C2P diagnostic of the 16-colour ST palette:
-     * with -devparm only. */
-    if (devparm)
-        draw_palette_table(st_screen);
+#ifndef TTDOOM
     printf ("Done.\n");
     // Set cursor to home and stop blinking.
     printf("\33H\33f\n");
@@ -438,3 +450,150 @@ void InitExpand (void)
 
 int	inited;
 
+
+#ifdef TTDOOM
+/* TT Low or Falcon 8-bit on a fresh screen. Nothing may print after this:
+ * the console writes into the picture. */
+static void set_mode(void)
+{
+    atari_vmode_t vmode;
+
+    atari_vmode_set(&vmode);
+    /* Cursor off: the mode change re-enables it, and TOS's VBL blink would
+     * draw over the picture. */
+    (void)Cconws("\33f");
+    st_screen = vmode.screen;
+    init_c2p_8bpp(vmode.stride, vmode.falcon);
+}
+#else
+static void init_tables(void)
+{
+    printf("Initializing c2p tables...\n");
+    int w16 = M_CheckParm("-w16");
+    if (w16 && w16 + 1 < myargc) {
+        atari_try_install_w16(myargv[w16 + 1]);
+    } else if (w16) {
+        printf("W16: missing file argument for -w16\n");
+    } else {
+        atari_try_install_default_w16();
+    }
+    init_c2p_table();
+}
+#endif
+
+/*
+ * The start-up text, or the logo
+ *
+ * Doom prints what it is doing to the console, which writes into whatever
+ * page is on screen. So while the logo is there stdout and stderr go
+ * nowhere, and everything that prints as Doom starts must print to one of
+ * them, not with Cconws.
+ */
+static FILE	*console_out;	/* stdout and stderr, while the text is hidden */
+static FILE	*console_err;
+
+static __ssize_t write_nowhere(void *cookie, const char *buf, size_t n)
+{
+    return n;
+}
+
+boolean I_HideText(void)
+{
+    static const __io_functions nowhere = { NULL, write_nowhere, NULL, NULL, NULL };
+    static FILE	*f;
+
+#ifndef TTDOOM
+    /* STDOOM runs in the desktop's mode: ST Low, ST High and TT Low, but
+     * not ST Medium, which the logo can't draw on, nor those Doom can't */
+    if (Getrez() != 0 && Getrez() != 2 && Getrez() != 7)
+	return false;
+#endif
+    if (!f)
+	f = fopencookie(NULL, "w", nowhere);
+    if (!f)
+	return false;
+    fflush(stdout);
+    console_out = stdout;
+    console_err = stderr;
+    stdout = stderr = f;
+    return true;
+}
+
+void I_ShowText(void)
+{
+    long	ssp = 0;
+    boolean	user = !Super(1L);
+
+    /* The desktop's screen with -text too: an error or a timedemo's result
+     * printed before it came back would be left in the game's page */
+    if (user)
+	ssp = Super(0L);
+    I_ShutdownGraphics();
+    if (user)
+	SuperToUser(ssp);
+    (void)Cconws("\33v");		/* long lines on two rows */
+    if (!console_out)
+	return;
+    (void)Cconws("\33E\33e");	/* a clear screen, and the cursor */
+    stdout = console_out;
+    stderr = console_err;
+    console_out = NULL;
+}
+
+/* TOS's VBL plays the logo. The sound's handler, which replaces it, is
+ * held back from here to end_logo, though I_InitSound comes in between. */
+void I_StartLogo(void)
+{
+    long	ssp;
+
+    if (!console_out || logo_up)
+	return;
+#ifdef TTDOOM
+    atari_vmode_reserve();
+    ssp = Super(0L);
+    set_mode();
+#else
+    ssp = Super(0L);
+    st_screen = Physbase();
+    (void)Cconws("\33f");
+    if (Getrez() == 7) {
+	/* This clears the screen, so before the logo */
+	init_tables();
+    } else {
+	install_palette = install_st_palette;
+	save_palette = save_st_palette;
+    }
+    save_palette(old_palette);
+    palette_saved = true;
+    /* ST High the way round Doom has it, a 0 black: turned over after the
+     * logo, its black page would be white until the first picture is there */
+    if (Getrez() == 2)
+	*(volatile unsigned short *)0xffff8240 = 0;
+#endif
+    I_SoundSuspendVbl();
+    nr_logo_start(0);
+    logo_up = true;
+    SuperToUser(ssp);
+}
+
+/* At the first picture, or an error: waits until the logo has had its
+ * three seconds */
+static void end_logo(void)
+{
+    nr_logo_finish();
+    I_SoundResumeVbl();
+    logo_up = false;
+}
+
+/* In place of set_doom_palette until Doom sets its first colours, with the
+ * first picture drawn but not yet on screen. The keyboard last, or what it
+ * and the mouse sent during the logo would fill the buffer, and break a
+ * packet off in the middle. */
+static void first_palette(const unsigned char *colors)
+{
+    end_logo();
+    old_interrupt_handler = *(void**)0x118;
+    *(void**)0x118 = keyboard_interrupt;
+    set_doom_palette = doom_palette;
+    set_doom_palette(colors);
+}

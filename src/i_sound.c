@@ -1198,6 +1198,7 @@ __attribute__((interrupt)) void vbl_interrupt() {
 }
 
 static boolean vbl_installed = false;
+static int vbl_suspended = 0;	// I_SoundSuspendVbls not yet resumed
 
 // Get the interrupt. Set duration in millisecs.
 int I_SoundSetTimer( int duration_of_tick )
@@ -1206,7 +1207,8 @@ int I_SoundSetTimer( int duration_of_tick )
   if (pOldVblVec == 0) {
     pOldVblVec = *pVblVec;
   }
-  *pVblVec = vbl_interrupt;
+  if (!vbl_suspended)
+    *pVblVec = vbl_interrupt;
   vbl_installed = true;
   
   return 0;
@@ -1226,14 +1228,16 @@ void I_SoundDelTimer()
 // so while it is installed _frclock / _vbclock stand still. An XBIOS call
 // that waits for the next VBL - Setscreen / VsetScreen changing resolution,
 // Vsync - then never returns. Hand the VBL back to TOS around such a call.
+// The start-up logo needs TOS's too, for as long as it plays: a handler
+// installed meanwhile waits for the resume.
 void I_SoundSuspendVbl(void)
 {
-  if (vbl_installed)
+  if (vbl_suspended++ == 0 && vbl_installed)
     *pVblVec = pOldVblVec;
 }
 
 void I_SoundResumeVbl(void)
 {
-  if (vbl_installed)
+  if (--vbl_suspended == 0 && vbl_installed)
     *pVblVec = vbl_interrupt;
 }

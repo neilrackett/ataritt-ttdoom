@@ -34,6 +34,25 @@ atarist-toolkit-docker via `stcmd`.
   (`I_Init` enters it and stays), so code that may run there must ask
   before calling `Super()` (`SUP_INQUIRE`): `Super(0L)` and `Super(ssp)`
   from supervisor mode crash (2 bombs).
+- **Start-up logo:** all of the loading is under the animated nr_ logo
+  (`nr_logo.c`, `.h`: the same two files in all of Neil's games, so never
+  changed here), at least three seconds of it, in the game's own mode, set
+  before the zone is allocated (`I_StartLogo` in `D_DoomMain`), until the
+  first picture is drawn (`first_palette`, `i_video.c`).
+  - Doom's start-up text goes nowhere meanwhile: `I_HideText` points `stdout`
+    and `stderr` at a stream that writes nothing. So print with those, never
+    with `Cconws`, which would write into the picture. The text stays hidden
+    in the game; `I_Error` calls `I_ShowText` first, which gives the
+    desktop's screen back to print on, once the logo has had its three
+    seconds. Anything else a player must read or answer needs that too, as a
+    modified game's banner does.
+  - `-text` shows the text, and no logo. So do the options for testing and
+    timing and those that start in a level (`D_TextWanted`), ST Medium,
+    which the logo can't draw on, and every benchmark build.
+  - TOS's VBL plays the logo, so the sound's handler, which replaces it, and
+    the keyboard's are installed only once the logo is down
+    (`I_SoundSuspendVbl` counts). Without that `nr_logo_finish()` waits for
+    ever.
 
 ## Build commands
 

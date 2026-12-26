@@ -80,6 +80,8 @@ static const char rcsid[] = "$Id: d_main.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 #include "d_main.h"
 #include "atari_c2p.h"
 
+void atari_report_cpu (void);	// atari_checkcpu.c
+
 //
 // D-DoomLoop()
 // Not a globally visible function,
@@ -90,6 +92,9 @@ static const char rcsid[] = "$Id: d_main.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 //  calls I_GetTime, I_StartFrame, and I_StartTic
 //
 void D_DoomLoop (void);
+
+// After D_DoomMain: the PGO profile knows a file's functions by their order
+static boolean D_TextWanted (void);
 
 
 char*		wadfiles[MAXWADFILES];
@@ -802,8 +807,9 @@ void IdentifyVersion (void)
 
 //
 // Find a Response File
+// Returns its name, or NULL if there is none.
 //
-void FindResponseFile (void)
+char *FindResponseFile (void)
 {
     int             i;
 #define MAXARGVS        100
@@ -816,6 +822,7 @@ void FindResponseFile (void)
 	    int             k;
 	    int             index;
 	    int             indexinfile;
+	    char    *name;
 	    char    *infile;
 	    char    *file;
 	    char    *moreargs[20];
@@ -828,7 +835,7 @@ void FindResponseFile (void)
 		printf ("\nNo such response file!");
 		exit(1);
 	    }
-	    printf("Found response file %s!\n",&myargv[i][1]);
+	    name = &myargv[i][1];
 	    fseek (handle,0,SEEK_END);
 	    size = ftell(handle);
 	    fseek (handle,0,SEEK_SET);
@@ -864,13 +871,10 @@ void FindResponseFile (void)
 		myargv[indexinfile++] = moreargs[k];
 	    myargc = indexinfile;
 	
-	    // DISPLAY ARGS
-	    printf("%d command-line args:\n",myargc);
-	    for (k=1;k<myargc;k++)
-		printf("%s\n",myargv[k]);
-
-	    break;
+	    return name;
 	}
+
+    return NULL;
 }
 
 
@@ -881,12 +885,24 @@ void D_DoomMain (void)
 {
     int             p;
     char                    file[256];
+    char                    *response;
 
-    FindResponseFile ();
+    setbuf (stdout, NULL);
+
+    // Doom's start-up text, or the logo: only now are all the arguments known
+    response = FindResponseFile ();
+    if (D_TextWanted () || !I_HideText ())
+	atari_report_cpu ();
+    if (response)
+    {
+	printf("Found response file %s!\n",response);
+	printf("%d command-line args:\n",myargc);
+	for (p=1;p<myargc;p++)
+	    printf("%s\n",myargv[p]);
+    }
 	
     IdentifyVersion ();
 	
-    setbuf (stdout, NULL);
     modifiedgame = false;
 	
     nomonsters = M_CheckParm ("-nomonsters");
@@ -1096,6 +1112,12 @@ void D_DoomMain (void)
 	autostart = true;
     }
     
+    // The logo from here, and all of the loading under it. Not yet where
+    // there will be something to read: a modified game's banner, or that
+    // there is no WAD
+    if (!modifiedgame && gamemode != indetermined)
+	I_StartLogo ();
+
     // init subsystems
     printf ("V_Init: allocate screens.\n");
     V_Init ();
@@ -1146,6 +1168,7 @@ void D_DoomMain (void)
     // Iff additonal PWAD files are used, print modified banner
     if (modifiedgame)
     {
+	I_ShowText ();
 	/*m*/printf (
 	    "===========================================================================\n"
 	    "ATTENTION:  This version of DOOM has been modified.  If you would like to\n"
@@ -1155,7 +1178,10 @@ void D_DoomMain (void)
 	    "===========================================================================\n"
 	    );
 	getchar ();
+	if (!D_TextWanted ())
+	    I_HideText ();
     }
+    I_StartLogo ();
 	
 
     // Check and print which version is executed.
@@ -1265,4 +1291,27 @@ void D_DoomMain (void)
     }
 
     D_DoomLoop ();  // never returns
+}
+
+
+//
+// D_TextWanted
+// Whether to print Doom's start-up text, rather than hide the loading
+// behind the logo: with -text, and with the options for testing and timing,
+// those that start in a level (whose clock runs as the level is set up,
+// where the logo may yet have to wait) and -net, which waits for the others.
+//
+static boolean D_TextWanted (void)
+{
+    static char *const	wanted[] =
+    {
+	"-text", "-devparm", "-shdev", "-regdev", "-comdev", "-debugfile",
+	"-timedemo", "-record", "-warp", "-wart", "-skill", "-episode", "-net"
+    };
+    int			i;
+
+    for (i=0 ; i<sizeof(wanted)/sizeof(wanted[0]) ; i++)
+	if (M_CheckParm (wanted[i]))
+	    return true;
+    return false;
 }

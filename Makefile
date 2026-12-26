@@ -206,7 +206,8 @@ OBJS=				\
 		$(OBJDIR)/z_zone.o			\
 		$(OBJDIR)/info.o				\
 		$(OBJDIR)/sounds.o		\
-		$(OBJDIR)/i_main.o
+		$(OBJDIR)/i_main.o		\
+		$(OBJDIR)/nr_logo.o
 # TTDOOM: the same objects, plus the TT / Falcon video mode code
 OBJSTT=$(OBJDIR)/atari_align.tt.o $(patsubst %.o,%.tt.o,$(OBJS)) $(OBJDIR)/atari_vmode.tt.o
 # atari_align.c's code that stays put when the program moves onto a long:
@@ -219,8 +220,10 @@ endif
 # The box C2P's loops and the sight check's traversal are top-level asm,
 # which an LTO object only holds as gcc's intermediate code until the link:
 # compiled without LTO, so CACHE_CHECK can measure them in the object.
-# atari_align.c is all top-level asm.
-$(OBJDIR)/atari_c2p.tt.o $(OBJDIR)/p_sight.tt.o $(OBJDIR)/atari_align.tt.o $(ALIGN_STUB): OPTFLAGS:=$(filter-out -flto%,$(OPTFLAGS))
+# atari_align.c is all top-level asm. The logo's odd number of 16-bit
+# statics would put the renderer's longs after them 2 bytes off a long: 1%
+# slower on a Falcon.
+$(OBJDIR)/atari_c2p.tt.o $(OBJDIR)/p_sight.tt.o $(OBJDIR)/atari_align.tt.o $(OBJDIR)/nr_logo.tt.o $(ALIGN_STUB): OPTFLAGS:=$(filter-out -flto%,$(OPTFLAGS))
 
 ifeq ($(PGO),use)
 ifneq ($(PROFILE),)
@@ -301,6 +304,9 @@ $(ALIGN_STUB):	atari_align.c | $(OBJDIR)
 
 $(ALIGN_SPECS):	| $(OBJDIR)
 	printf '%%rename startfile align_startfile\n\n*startfile:\n%s %%(align_startfile)\n\n' '$(ALIGN_STUB)' > $@
+
+# The start-up logo runs once: with -Os it is less than half the size
+$(OBJDIR)/nr_logo.o $(OBJDIR)/nr_logo.tt.o: CFLAGS+=-Os
 
 $(OBJDIR)/%.tt.o:	%.c | $(OBJDIR)
 	$(CC) $(CPPFLAGS) $(CFLAGSTT) -c $< -o $@

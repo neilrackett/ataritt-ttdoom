@@ -70,6 +70,17 @@ back to high. The Options menu shows the current level, and it's saved in
 
 To skip the melt between screens, set `screen_melt` to 0 in `doomrc.cfg`.
 
+## Options
+
+Rename `TTDOOM.TOS` to `TTDOOM.TTP` and the desktop asks for parameters when you start it:
+
+| Parameter | What it does                                                                         |
+| --------- | ------------------------------------------------------------------------------------ |
+| `-text`   | Shows Doom's start-up text while it loads, in place of the logo, to see what goes on |
+| `-noxpad` | Ignores any gamepad provider                                                         |
+
+There's no logo with `-timedemo`, `-warp`, `-skill` and the like either.
+
 ## Compiling
 
 The easiest way to compile TTDOOM is to use [`atarist-toolkit-docker`](https://github.com/sidecartridge/atarist-toolkit-docker).
