@@ -1096,8 +1096,11 @@ With more:
   That is still quicker than no strips in the smallest zone beside a held WAD:
   timedemos of `DOOM.WAD` in 2.30 MB took 1,651 realtics with 38 strips made
   again, and 1,694 with none.
-- **Three `memcpy` calls a column make a strip.** One loop of longs that wrote
-  both copies looked cheaper and took E2M2's load 155 ms longer.
+- **A strip's columns are copied by `movem.l`** (`R_CopyStripColumn`), a load
+  and two stores of eight longs at a time. With three calls of `memcpy` a level
+  took a quarter longer to load, and with a C loop of longs longer still: a
+  column can be at an odd address, and gcc, told so (`aligned(1)`), puts each
+  long together from its four bytes, where a 68020 loads it as it is.
 
 The rest of that round helps with any memory:
 
@@ -1108,10 +1111,8 @@ The rest of that round helps with any memory:
 - `R_SetupMaskedColumn` in assembler, 55 instructions a post for 97.
 - A vertex's angle is worked out once a frame (`R_VertexAngle`): over half
   come up again. `R_MakePlaneSpans` skips the columns that are as the last.
-- Textures and lumps are found by a hash of the name. Loading a level, disk
-  aside, on a TT in Hatari, gcc 13 with LTO: E1M1 370 -> 280 ms, E1M3 985 ->
-  635, E2M2 (the registered WAD) 2,370 -> 1,020, the strips made in that time
-  included. The release takes 320, 795 and 1,350: see "Possible follow-ups".
+- Textures and lumps are found by a hash of the name, which took a second off
+  E2M2's load.
 
 Hatari, TT, 600-tic timedemos, the release's build:
 
@@ -1141,14 +1142,35 @@ Hatari, TT, 600-tic timedemos, the release's build:
   set-up in asm; the C2P's merges from tables.
 - **Profile both ways** when anything here changes: see PGO.
 
+### Loading a level (2026-12-27)
+
+Disk aside, in Hatari: a TT with 16 MB of TT-RAM and the release's build, and
+a 4 MB STE.
+
+|                                    | Before   | After  |
+| ---------------------------------- | -------- | ------ |
+| TT, E1M1                           | 325 ms   | 195    |
+| TT, E1M3                           | 815      | 405    |
+| TT, E2M2 (registered)              | 1,390    | 520    |
+| TT, the registered WAD, on average | 690      | 310    |
+| STDOOM, STE, E1M1                  | 1,745    | 1,240  |
+| STDOOM, STE, E1M3                  | 4,880    | 2,605  |
+
+- **`P_GroupLines` goes through the lines once.** id's went through all of them
+  for every sector: 330 of E1M3's 815 ms and 715 of E2M2's 1,390, and 2.4 of
+  E1M3's 4.9 seconds on an STE; 10 ms, 15 ms and 0.2 seconds now. PGO doubled
+  it, a loop the training demos run once and so compiled for size; no other
+  part of a load is slower with PGO than without.
+- The strips (`R_CopyStripColumn`, "More memory"), and a line's `slopetype`
+  from two signs, not a `FixedDiv`.
+- **Checked:** a hash of every sector's lines, box and sound origin, every
+  subsector's sector and every line's `slopetype`, the same as before on all 27
+  levels of the registered WAD.
+- **What is left** on a TT is mostly strips (300 of E2M2's 520 ms). On an STE
+  no part is over a third: things 0.7 seconds, side lists 0.4, segs 0.4.
+
 ### Possible follow-ups (TTDOOM)
 
-- **Loading a level** takes the release 14-32% longer than a build without
-  PGO: the training runs are demos, which load one level and precache
-  nothing, so most of that code is compiled as cold. A training run that
-  loads a few levels should win it back. `P_GroupLines` is the biggest part
-  left, 165 of E1M3's 635 ms and 355 of E2M2's 1,020: it goes through every
-  line for every sector.
 - **Time on a real Falcon.** A TT is timed above. A real Falcon refills its
   instruction cache from ST-RAM over a 16-bit bus, so the loops' cache fit
   may count for more there.

@@ -424,7 +424,7 @@ void P_LoadLineDefs (int lump)
 	    ld->slopetype = ST_HORIZONTAL;
 	else
 	{
-	    if (FixedDiv (ld->dy , ld->dx) > 0)
+	    if ((ld->dy ^ ld->dx) >= 0)		// the same sign
 		ld->slopetype = ST_POSITIVE;
 	    else
 		ld->slopetype = ST_NEGATIVE;
@@ -529,6 +529,15 @@ void P_LoadBlockMap (int lump)
 
 
 
+// A line of a sector's: in the map's order, so that M_AddToBox, whose answer
+//  depends on it, makes id's box
+static void P_AddSectorLine (sector_t* sector, line_t* li)
+{
+    sector->lines[sector->linecount++] = li;
+    M_AddToBox (sector->blockbox, li->v1->x, li->v1->y);
+    M_AddToBox (sector->blockbox, li->v2->x, li->v2->y);
+}
+
 //
 // P_GroupLines
 // Builds sector line lists and subsector sector numbers.
@@ -538,13 +547,12 @@ void P_GroupLines (void)
 {
     line_t**		linebuffer;
     int			i;
-    int			j;
     int			total;
     line_t*		li;
     sector_t*		sector;
     subsector_t*	ss;
     seg_t*		seg;
-    fixed_t		bbox[4];
+    int*		bbox;
     int			block;
 	
     // look up sector number for each subsector
@@ -570,26 +578,32 @@ void P_GroupLines (void)
 	}
     }
 	
-    // build line tables for each sector	
+    // build line tables for each sector, and in its blockbox the box round
+    // its lines. (id went through every line for every sector, half of the
+    // time a big level took to load.)
     linebuffer = Z_Malloc (total*4, PU_LEVEL, 0);
     sector = sectors;
     for (i=0 ; i<numsectors ; i++, sector++)
     {
-	M_ClearBox (bbox);
+	M_ClearBox (sector->blockbox);
 	sector->lines = linebuffer;
-	li = lines;
-	for (j=0 ; j<numlines ; j++, li++)
-	{
-	    if (li->frontsector == sector || li->backsector == sector)
-	    {
-		*linebuffer++ = li;
-		M_AddToBox (bbox, li->v1->x, li->v1->y);
-		M_AddToBox (bbox, li->v2->x, li->v2->y);
-	    }
-	}
-	if (linebuffer - sector->lines != sector->linecount)
-	    I_Error ("P_GroupLines: miscounted");
-			
+	linebuffer += sector->linecount;
+	sector->linecount = 0;		// counted again as they go in
+    }
+
+    li = lines;
+    for (i=0 ; i<numlines ; i++, li++)
+    {
+	P_AddSectorLine (li->frontsector, li);
+	if (li->backsector && li->backsector != li->frontsector)
+	    P_AddSectorLine (li->backsector, li);
+    }
+
+    sector = sectors;
+    for (i=0 ; i<numsectors ; i++, sector++)
+    {
+	bbox = sector->blockbox;
+
 	// set the degenmobj_t to the middle of the bounding box
 	sector->soundorg.x = (bbox[BOXRIGHT]+bbox[BOXLEFT])/2;
 	sector->soundorg.y = (bbox[BOXTOP]+bbox[BOXBOTTOM])/2;
@@ -597,19 +611,19 @@ void P_GroupLines (void)
 	// adjust bounding box to map blocks
 	block = (bbox[BOXTOP]-bmaporgy+MAXRADIUS)>>MAPBLOCKSHIFT;
 	block = block >= bmapheight ? bmapheight-1 : block;
-	sector->blockbox[BOXTOP]=block;
+	bbox[BOXTOP]=block;
 
 	block = (bbox[BOXBOTTOM]-bmaporgy-MAXRADIUS)>>MAPBLOCKSHIFT;
 	block = block < 0 ? 0 : block;
-	sector->blockbox[BOXBOTTOM]=block;
+	bbox[BOXBOTTOM]=block;
 
 	block = (bbox[BOXRIGHT]-bmaporgx+MAXRADIUS)>>MAPBLOCKSHIFT;
 	block = block >= bmapwidth ? bmapwidth-1 : block;
-	sector->blockbox[BOXRIGHT]=block;
+	bbox[BOXRIGHT]=block;
 
 	block = (bbox[BOXLEFT]-bmaporgx-MAXRADIUS)>>MAPBLOCKSHIFT;
 	block = block < 0 ? 0 : block;
-	sector->blockbox[BOXLEFT]=block;
+	bbox[BOXLEFT]=block;
     }
 	
 }

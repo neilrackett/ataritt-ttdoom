@@ -413,6 +413,33 @@ R_GetColumnSlow
 
 
 #ifdef TEXTURESTRIPS
+// A column of a strip: its 128 rows at dest and again after them, but the
+// last STRIPTOP, which go before the first. One load and two stores of eight
+// longs at a time: with three calls of memcpy a level took a quarter longer
+// to load. (source can be at an odd address, which a 68020 loads longs from.
+// C is no use: told of that, gcc puts each long together from its bytes.)
+static inline __attribute__((always_inline)) void
+R_CopyStripColumn (byte* dest, const byte* source)
+{
+    __asm__ volatile (
+	"movem.l (%[s])+,%%d0-%%d7\n\t"
+	"movem.l %%d0-%%d7,(%[d])\n\t"
+	"movem.l %%d0-%%d7,128(%[d])\n\t"
+	"movem.l (%[s])+,%%d0-%%d7\n\t"
+	"movem.l %%d0-%%d7,32(%[d])\n\t"
+	"movem.l %%d0-%%d7,128+32(%[d])\n\t"
+	"movem.l (%[s])+,%%d0-%%d7\n\t"
+	"movem.l %%d0-%%d7,64(%[d])\n\t"
+	"movem.l %%d0-%%d7,128+64(%[d])\n\t"
+	"movem.l (%[s])+,%%d0-%%d7\n\t"
+	"movem.l %%d0-%%d7,96(%[d])\n\t"
+	"movem.l %%d0-%%d5,128+96(%[d])\n\t"
+	"movem.l %%d6-%%d7,-8(%[d])"		// (STRIPTOP)
+	: [s] "+a" (source)
+	: [d] "a" (dest)
+	: "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "memory");
+}
+
 //
 // R_MakeStrip
 // The texture as a strip (r_data.h): of each column the 128 bytes from
@@ -437,10 +464,7 @@ byte* R_MakeStrip (int tex)
 	    : R_GetColumnSlow (tex, x);
 	byte*		dest = strip + (x << STRIPSHIFT) + STRIPTOP;
 
-	// (the second time from the first copy, which is at an even address)
-	memcpy (dest, column, 128);
-	memcpy (dest + 128, dest, 128 - STRIPTOP);
-	memcpy (dest - STRIPTOP, dest + 128 - STRIPTOP, STRIPTOP);
+	R_CopyStripColumn (dest, column);
     }
     // The columns of more than one patch: the walls don't need them again
     if (texturecomposite[tex])
