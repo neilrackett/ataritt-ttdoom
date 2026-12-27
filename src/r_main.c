@@ -66,7 +66,7 @@ fixed_t			centerxfrac;
 fixed_t			centeryfrac;
 fixed_t			projection;
 
-// just for profiling purposes
+// the views drawn: a vertex's cached angle is good for one (R_VertexAngle)
 int			framecount;	
 
 int			sscount;

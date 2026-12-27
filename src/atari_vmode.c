@@ -56,7 +56,7 @@
 #define PAGES           1           /* converted onto the page on show */
 /* Its 200 lines go in the middle of a 240-line screen */
 #define TOP_LINES       ((240 - SCREENHEIGHT) / 2)
-static int planes;                  /* 4: ST Low, 1: ST High; atari_vmode_supported */
+static int planes = 8;              /* 4: ST Low, 1: ST High; atari_vmode_supported */
 #endif
 
 static int machine;                 /* _MCH's upper word: atari_vmode_supported */
@@ -106,9 +106,6 @@ int atari_vmode_supported(void)
 
     if (Getcookie(C__MCH, &mch) == C_FOUND)
         machine = (int)(mch >> 16);
-#ifndef TTDOOM
-    planes = 8;
-#endif
     if (machine == MACHINE_TT)
     {
         /* A TT's monochrome monitor shows 1280x960 and nothing else */
@@ -175,25 +172,29 @@ static void wait_vbl(void)
         ;
 }
 
-/* ST-RAM, which video memory must be. GEMDOS before a TT's has no Mxalloc
- * (EINVFN), and its machines no other RAM that Malloc could find. */
-static void *alloc_st_ram(long bytes)
+/* GEMDOS before a TT's has no Mxalloc (EINVFN), and its machines no other
+ * RAM that Malloc could find. */
+long atari_alloc_st_ram(long bytes)
 {
     long mem = Mxalloc(bytes, 0);
 
-    return (void *)(mem == -32 ? Malloc(bytes) : mem);
+    return mem == -32 ? (long)Malloc(bytes) : mem;
 }
 
-/* The ST-RAM for the display pages, aligned to 256 bytes as the video base
- * registers expect: TTDOOM's two if there is room, else one. Once only. */
-static void alloc_pages(long bytes)
+/* The pages are aligned to 256 bytes, as the video base registers expect:
+ * TTDOOM's two if there is room, else one. Once only. */
+void atari_vmode_reserve(void)
 {
+    long bytes;
+
     if (screen_alloc)
         return;
+    bytes = machine == MACHINE_FALCON ? VgetSize(falcon_mode())
+        : planes == 8 ? TT_LOW_BYTES : ST_BYTES;
     bytes = (bytes + 255) & ~255L;
     for (vmode_pages = PAGES; vmode_pages > 0; vmode_pages--)
     {
-        screen_alloc = alloc_st_ram(bytes * vmode_pages + 256);
+        screen_alloc = (void *)atari_alloc_st_ram(bytes * vmode_pages + 256);
         if ((long)screen_alloc > 0)
             break;
         screen_alloc = NULL;
@@ -203,12 +204,6 @@ static void alloc_pages(long bytes)
     vmode_page[0] = (unsigned char *)(((unsigned long)screen_alloc + 255) & ~255UL);
     vmode_page[1] = vmode_pages > 1 ? vmode_page[0] + bytes : vmode_page[0];
     vmode_page_bytes = bytes;
-}
-
-void atari_vmode_reserve(void)
-{
-    alloc_pages(machine == MACHINE_FALCON ? VgetSize(falcon_mode())
-                : planes == 8 ? TT_LOW_BYTES : ST_BYTES);
 }
 
 /* main() has already refused a machine or monitor that can't do it
@@ -249,11 +244,12 @@ void atari_vmode_set(atari_vmode_t *m)
      * black until Doom sets its own with the first frame: the cleared screen
      * would otherwise show the desktop's colour 0, white. */
     I_SoundSuspendVbl();
+    /* (on a TT these are a bank of its 256) */
+    for (i = 0; i < 16; i++)
+        old_st_palette[i] = ST_PALETTE[i];
     if (machine == MACHINE_FALCON)
     {
         old_vmode = VsetMode(-1);
-        for (i = 0; i < 16; i++)
-            old_st_palette[i] = ST_PALETTE[i];
         for (i = 0; i < 256; i++)
             old_falcon_palette[i] = FALCON_PALETTE[i];
         (void)VsetScreen(page, page, 3, mode);
@@ -263,7 +259,6 @@ void atari_vmode_set(atari_vmode_t *m)
     }
     else if (planes == 8)
     {
-        /* The 16 ST registers are a bank of these 256 on a TT */
         for (i = 0; i < 256; i++)
             old_tt_palette[i] = TT_PALETTE[i];
         (void)Setscreen(page, page, TT_LOW_REZ);
@@ -273,8 +268,6 @@ void atari_vmode_set(atari_vmode_t *m)
     }
     else
     {
-        for (i = 0; i < 16; i++)
-            old_st_palette[i] = ST_PALETTE[i];
         (void)Setscreen(page, page, planes == 1 ? ST_HIGH_REZ : ST_LOW_REZ);
         wait_vbl();
         for (i = 0; i < 16; i++)
@@ -347,22 +340,14 @@ void atari_vmode_restore(void)
     wait_vbl();
 
     if (machine == MACHINE_FALCON)
-    {
         for (i = 0; i < 256; i++)
             FALCON_PALETTE[i] = old_falcon_palette[i];
-        for (i = 0; i < 16; i++)
-            ST_PALETTE[i] = old_st_palette[i];
-    }
-    else if (planes == 8)
-    {
+    if (machine == MACHINE_TT)
         for (i = 0; i < 256; i++)
             TT_PALETTE[i] = old_tt_palette[i];
-    }
     else
-    {
         for (i = 0; i < 16; i++)
             ST_PALETTE[i] = old_st_palette[i];
-    }
     I_SoundResumeVbl();
 
     mode_set = 0;

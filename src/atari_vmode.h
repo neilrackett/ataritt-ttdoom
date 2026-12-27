@@ -33,11 +33,18 @@ typedef struct {
  * and returns 0. */
 int atari_vmode_supported(void);
 
-#ifndef TTDOOM
-/* The bitplanes of the mode STDOOM gets, once atari_vmode_supported() has
- * looked: 8 on a TT or a Falcon, else 4, or 1 on a monochrome monitor. */
+/* The bitplanes of the game's mode, once atari_vmode_supported() has looked:
+ * 8 on a TT or a Falcon, and for STDOOM 4 on the rest, or 1 on a monochrome
+ * monitor. */
+#ifdef TTDOOM
+#define atari_vmode_planes()    8
+#else
 int atari_vmode_planes(void);
 #endif
+
+/* User mode. Mxalloc for ST-RAM, which video memory and DMA sound need, on
+ * any GEMDOS: an address, or for -1 bytes the largest free block. */
+long atari_alloc_st_ram(long bytes);
 
 /* User mode, before Doom's zone is allocated: sets aside the ST-RAM for the
  * display pages, so that on a 4 MB machine the zone cannot take it. */

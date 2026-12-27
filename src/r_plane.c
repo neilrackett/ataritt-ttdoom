@@ -650,7 +650,7 @@ static inline lighttable_t** R_PlaneZLight (const visplane_t* pl)
     return zlight[light];
 }
 
-// The plane's spans, made from its columns (and the sentinels either side)
+// The plane's spans, made from its columns (and a sentinel after them)
 static inline __attribute__((always_inline)) void
 R_MakePlaneSpans (visplane_t* pl, const int plain)
 {
@@ -810,7 +810,7 @@ void R_DrawPlanes (void)
 		{
 		    angle = (viewangle + xtoviewangle[x])>>ANGLETOSKYSHIFT;
 		    dc_x = x;
-		    dc_source = (byte *)R_GetSkyColumn(skytexture, angle);
+		    dc_source = R_GetSkyColumn(skytexture, angle);
 		    colfunc ();
 		}
 	    }

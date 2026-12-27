@@ -110,6 +110,8 @@ extern int		columnofs[SCREENWIDTH];
 // R_SetupColumn and drawn by R_DrawColumns. Walls are set up a seg at a
 // time and then drawn together, so that the 68030's 256-byte instruction
 // cache holds the drawing loop, not the seg loop and the drawer in turn.
+// R_DrawStripTiersAt (r_segs.c) and R_SetupMaskedColumn (r_things.c) write
+// these in assembler, a field after the other: keep the order and the sizes.
 extern short		centery;
 
 typedef struct
@@ -118,7 +120,7 @@ typedef struct
     const byte*		source;
     const void*		cmap;	// a word (long) colormap in low (potato) detail
     unsigned		pos;	// fraction (a step on) : texel row
-    unsigned		step;	// fraction step : row step mod 128
+    unsigned		step;	// fraction step : row step (mod 128 if it wraps)
     short		ccr;	// X: the first step's carry; Z: an even count
     short		pairs;	// a loop each, less one (dbra)
 } colrec_t;
@@ -128,9 +130,7 @@ typedef struct
 // vanilla's 16.16: frac is kept with the fraction in the high word and the
 // texel row in the low, stepped by addx.l with X carrying the fraction into
 // the next row (see R_DrawColumns). X starts as the first step's carry, with
-// the fraction already one step on. With wrap the rows wrap at 128, for
-// R_DrawColumns; without it the record is for R_DrawLongColumns, and no row
-// may be negative.
+// the fraction already one step on.
 static inline void
 R_SetupColumn
 ( colrec_t*		c,
@@ -141,8 +141,7 @@ R_SetupColumn
   const lighttable_t*	colormap,
   fixed_t		iscale,
   fixed_t		texturemid,
-  const int		shift,
-  const int		wrap )
+  const int		shift )
 {
     short	n = yh - yl + 1;
     unsigned	step = iscale;
@@ -152,8 +151,8 @@ R_SetupColumn
 	- (n & 1 ? SCREENWIDTH : 0);
     c->source = source;
     c->cmap = R_SHIFTCOLORMAP (colormap, shift);
-    c->pos = ((frac + step) << 16) | ((frac >> 16) & (wrap ? 127 : 0xffff));
-    c->step = (step << 16) | ((step >> 16) & (wrap ? 127 : 0xffff));
+    c->pos = ((frac + step) << 16) | ((frac >> 16) & 127);
+    c->step = (step << 16) | ((step >> 16) & 127);
     c->ccr = (((frac & 0xffff) + (step & 0xffff)) >> 16) << 4
 	| (n & 1 ? 0 : 4);
     c->pairs = (n >> 1) - !(n & 1);
@@ -164,33 +163,23 @@ void	R_DrawColumns (const colrec_t* c, const colrec_t* end);
 void	R_DrawColumnsLow (const colrec_t* c, const colrec_t* end);
 void	R_DrawColumnsPotato (const colrec_t* c, const colrec_t* end);
 
-// The same for columns whose source holds every row they step to: pos and
-// step with the rows not masked to 7 bits
+// The same for columns whose source holds every row they step to, none of
+// them negative: pos and step with the rows not masked to 7 bits
 void	R_DrawLongColumns (const colrec_t* c, const colrec_t* end);
 void	R_DrawLongColumnsLow (const colrec_t* c, const colrec_t* end);
 void	R_DrawLongColumnsPotato (const colrec_t* c, const colrec_t* end);
 
+// The drawer for a detail level and for columns that wrap or long ones
+// (shift and wrap constants)
 static inline __attribute__((always_inline)) void
-R_DrawLongColumnsShift (const colrec_t* c, const colrec_t* end, const int shift)
+R_DrawColumnsShift (const colrec_t* c, const colrec_t* end, const int shift, const int wrap)
 {
     if (shift == 2)
-	R_DrawLongColumnsPotato (c, end);
+	(wrap ? R_DrawColumnsPotato : R_DrawLongColumnsPotato) (c, end);
     else if (shift)
-	R_DrawLongColumnsLow (c, end);
+	(wrap ? R_DrawColumnsLow : R_DrawLongColumnsLow) (c, end);
     else
-	R_DrawLongColumns (c, end);
-}
-
-// The drawer for a detail level (shift a constant)
-static inline __attribute__((always_inline)) void
-R_DrawColumnsShift (const colrec_t* c, const colrec_t* end, const int shift)
-{
-    if (shift == 2)
-	R_DrawColumnsPotato (c, end);
-    else if (shift)
-	R_DrawColumnsLow (c, end);
-    else
-	R_DrawColumns (c, end);
+	(wrap ? R_DrawColumns : R_DrawLongColumns) (c, end);
 }
 #endif
 

@@ -42,17 +42,18 @@ extern byte**		texturecomposite;
 #if defined(USEASM) && defined(__M68020__)
 // 68020+ (TTDOOM): the textures as strips, a texture's columns one after the
 // other every 1 << STRIPSHIFT bytes, so that a wall's column is one sum
-// where R_GetCachedColumn follows a chain of four tables and a tag. Only in
-// a big zone (I_ZoneIsBig), else NULL: a strip is made when it is first
+// where R_GetCachedColumn follows a chain of four tables and a tag. Only with
+// STRIPS_MEMORY free, else NULL: a strip is made when it is first
 // drawn (R_MakeStrip) and can be purged, as a lump.
 // A column in a strip is 256 rows, the texture's 128 twice, from STRIPTOP
 // rows above its first: a wall no taller than STRIPROWS is drawn without
 // wrapping its rows (R_DrawLongColumns).
 #define TEXTURESTRIPS
+#define STRIPS_MEMORY		(4*1024*1024)
 #define STRIPSHIFT		8
 #define STRIPTOP		8
 #define STRIPROWS		(256 - 2*STRIPTOP)
-typedef struct
+typedef struct			// (R_DrawStripTiersAt reads it in assembler)
 {
     byte*	columns;	// NULL: not made, or purged
     int		mask;		// the width's mask << STRIPSHIFT
@@ -103,12 +104,12 @@ static inline byte* R_GetColumn (int tex, int col)
 }
 
 // The sky's columns, which have no posts: from its strip, if there are any
-static inline const byte* R_GetSkyColumn (int tex, int col)
+static inline byte* R_GetSkyColumn (int tex, int col)
 {
 #ifdef TEXTURESTRIPS
     if (texturestrips)
     {
-	const byte*	strip = texturestrips[tex].columns;
+	byte*	strip = texturestrips[tex].columns;
 
 	if (!strip)
 	    strip = R_MakeStrip (tex);

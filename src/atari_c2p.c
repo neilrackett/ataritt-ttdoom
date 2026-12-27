@@ -5760,29 +5760,18 @@ static unsigned short ttcolor(unsigned char r, unsigned char g, unsigned char b)
     return entry;
 }
 
-static void install_st_palette(const unsigned short *palette)
-{
-    volatile unsigned short *reg = (unsigned short *)0xff8240;
-    for (short n = 0; n < 16; n++)
-        *reg++ = *palette++;
-}
-
-static void install_tt_palette(const unsigned short *palette)
-{
-    volatile unsigned short *reg = (unsigned short *)0xffff8400;
-    for (short n = 0; n < 256; n++)
-        *reg++ = *palette++;
-}
-
 void set_st_doom_palette(const unsigned char *colors)
 {
+    volatile unsigned short *reg = (unsigned short *)0xff8240;
+    // (worked out first, so that the colours change together)
     unsigned short stpalette[16];
     for (int i = 0; i < 16; i++)
     {
         const unsigned char *c = &colors[3 * subset[i]];
         stpalette[i] = stcolor(c[0], c[1], c[2]);
     }
-    install_st_palette(stpalette);
+    for (short n = 0; n < 16; n++)
+        *reg++ = stpalette[n];
 }
 
 // ST High's black and white are set with the mode (atari_vmode.c)
@@ -5792,13 +5781,15 @@ static void set_no_palette(const unsigned char *colors)
 
 void set_tt_doom_palette(const unsigned char *colors)
 {
+    volatile unsigned short *reg = (unsigned short *)0xffff8400;
     unsigned short ttpalette[256];
     for (int i = 0; i < 256; i++)
     {
         const unsigned char *c = &colors[3 * i];
         ttpalette[i] = ttcolor(c[0], c[1], c[2]);
     }
-    install_tt_palette(ttpalette);
+    for (short n = 0; n < 256; n++)
+        *reg++ = ttpalette[n];
 }
 
 // Falcon VIDEL palette: 256 longwords, 6 bits a channel as RRRRRR00

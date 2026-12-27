@@ -55,8 +55,9 @@ atarist-toolkit-docker via `stcmd`.
 - **Memory:** both programs load into TT-RAM or Alt-RAM where there is any
   and take Doom's zone and screens from it (program header flags 7, the
   linker's default). Only the display pages (`atari_vmode.c`) and the DMA
-  sound buffers (`i_sound.c`) ask for ST-RAM, through `Mxalloc`, which
-  GEMDOS before 0.19 hasn't got: those machines have nothing but ST-RAM.
+  sound buffers (`i_sound.c`) ask for ST-RAM (`atari_alloc_st_ram`), through
+  `Mxalloc`, which GEMDOS before 0.19 hasn't got: those machines have nothing
+  but ST-RAM.
   With more than 4 MB free they use it: see "More memory" below.
 - **Start-up logo:** all of the loading is under the animated nr_ logo
   (`nr_logo.c`, `.h`: the same two files in all of Neil's games, so never
@@ -765,12 +766,14 @@ e.g. to stop and dump the registers and stack at a bus error.
   loads and allocates in ST-RAM (`ttkit.sh` sets its program flags), so
   the zone is what it would be from the desktop: in TT-RAM it took 350K
   there, and on Neil's TT the zone came out at 1.83 MB. The benchmark
-  builds print `BENCH READS`, the lumps read while the demo was timed
-  (Doom doesn't precache a level for a demo, so a timedemo reads each
-  texture, flat and sprite as it comes into view, and again once the zone
-  has purged it): demo3, 600 tics, read 50 lumps (303K) with a 2.5 MB
-  zone and 296 (979K) with 1.83 MB (`-benchzone KB` caps the zone). That
-  costs nothing under Hatari's drive emulation and real time on a TT.
+  builds print `BENCH READS`, the lumps read while the demo was timed, those
+  copied from a held WAD and the strips made (Doom doesn't precache a level
+  for a demo, so a timedemo reads each texture, flat and sprite as it comes
+  into view, and again once the zone has purged it): demo3, 600 tics, read
+  50 lumps (303K) with a 2.5 MB zone and 296 (979K) with 1.83 MB. That costs
+  nothing under Hatari's drive emulation and real time on a TT.
+  (`-benchzone KB` caps the memory Doom finds free, so a WAD that no longer
+  fits beside the zone isn't held.)
   `ttkit.sh` runs the finished kit once under Hatari (the TT setup above)
   and notes each run's realtics there in `BENCH.TXT`, which `RESULTS.TXT`
   gives the ratio to.
@@ -1065,7 +1068,9 @@ With more:
 
 - **The WAD files are held in memory** (`W_HoldFiles`) if they fit beside a
   zone of at least 2.2 MB (`ZONE_HELD`): each is read whole at the start, and
-  a lump is copied from there. That takes 6.3 MB free for `DOOM1.WAD` and
+  a lump is copied from there, or read where it is if it is only wanted for a
+  moment (`W_LumpToRead`: a strip's or a composite's patches, the sprites'
+  sizes at the start). That takes 6.3 MB free for `DOOM1.WAD` and
   13 MB for the registered `DOOM.WAD`. Doom read 824 lumps (1.8 MB) to E1M1's
   first tic with the shareware WAD and 1,669 (6.6 MB) to E2M2's with the
   registered one, and 29 to 98 more in 600 tics of a demo; at the 22 ms a
@@ -1075,16 +1080,21 @@ With more:
 - **The zone grows,** to 8 MB (`ZONE_MAX`), plus the WAD files' length where
   they aren't held, so that nothing drawn is purged and read again.
 - **Walls and the sky are drawn from strips** (68020+, `TEXTURESTRIPS` in
-  `r_data.h`) where the files are held or the zone is 4 MB or more
-  (`I_ZoneIsBig`). A strip is a texture's columns one after the other, 256
+  `r_data.h`) with 4 MB or more free (`I_FreeMemory`, `STRIPS_MEMORY`). A
+  strip is a texture's columns one after the other, 256
   bytes each: the texture's 128 rows twice, from eight above its first. So a
   column's address is one sum, where the lump, its offset, its cache pointer
   and the composite's were a table each and a cache line each; and a wall no
   more than 240 rows of texture high is drawn without wrapping its rows, an
   instruction a pixel less (`R_DrawLongColumns`). `R_DrawStripTiersAt` fetches
   and sets up a tier in 40 instructions, all in the instruction cache, where
-  it took 89. `R_PrecacheLevel` makes the strips of a level's walls. They are
-  PU_CACHE: one that is purged is made again when it is next drawn.
+  it took 89. `R_PrecacheLevel` makes the strips of a level's walls and sky.
+  They are PU_CACHE: one that is purged is made again when it is next drawn.
+  That is still quicker than no strips in the smallest zone beside a held WAD:
+  timedemos of `DOOM.WAD` in 2.30 MB took 1,651 realtics with 38 strips made
+  again, and 1,694 with none.
+- **Three `memcpy` calls a column make a strip.** One loop of longs that wrote
+  both copies looked cheaper and took E2M2's load 155 ms longer.
 
 The rest of that round helps with any memory:
 
@@ -1096,17 +1106,18 @@ The rest of that round helps with any memory:
 - A vertex's angle is worked out once a frame (`R_VertexAngle`): over half
   come up again. `R_MakePlaneSpans` skips the columns that are as the last.
 - Textures and lumps are found by a hash of the name. Loading a level, disk
-  aside, on a TT in Hatari: E1M1 370 -> 285 ms, E1M3 985 -> 645, E2M2 (the
-  registered WAD) 2,370 -> 1,190, the strips made in that time included.
+  aside, on a TT in Hatari, gcc 13 with LTO: E1M1 370 -> 280 ms, E1M3 985 ->
+  635, E2M2 (the registered WAD) 2,370 -> 1,020, the strips made in that time
+  included. The release takes 320, 795 and 1,350: see "Possible follow-ups".
 
 Hatari, TT, 600-tic timedemos, the release's build:
 
 |                                 | Before      | After       |        |
 | ------------------------------- | ----------- | ----------- | ------ |
-| 16 MB TT-RAM, low, demos 1-3    | 72.7 ms     | 68.5        | -5.8%  |
-| 16 MB, high, demos 1-3          | 108.3       | 100.8       | -6.9%  |
-| 4 MB, demo3 low                 | 78.0        | 76.3        | -2.2%  |
-| 4 MB, demo2 high                | 107.7       | 105.5       | -2.0%  |
+| 16 MB TT-RAM, low, demos 1-3    | 72.7 ms     | 68.7        | -5.5%  |
+| 16 MB, high, demos 1-3          | 108.3       | 101.2       | -6.6%  |
+| 4 MB, demo3 low                 | 78.0        | 76.5        | -1.9%  |
+| 4 MB, demo2 high                | 107.7       | 105.8       | -1.8%  |
 | Real play, demo3 low (16 MB)    | 5.04 fps    | 5.39        | +7%    |
 | Real play, demo3 high (16 MB)   | 3.31 fps    | 3.56        | +8%    |
 | STDOOM, STE, demo1, 100 tics    | 611 ms      | 600         | -1.7%  |
@@ -1129,6 +1140,12 @@ Hatari, TT, 600-tic timedemos, the release's build:
 
 ### Possible follow-ups (TTDOOM)
 
+- **Loading a level** takes the release 14-32% longer than a build without
+  PGO: the training runs are demos, which load one level and precache
+  nothing, so most of that code is compiled as cold. A training run that
+  loads a few levels should win it back. `P_GroupLines` is the biggest part
+  left, 165 of E1M3's 635 ms and 355 of E2M2's 1,020: it goes through every
+  line for every sector.
 - **Time on a real Falcon.** A TT is timed above. A real Falcon refills its
   instruction cache from ST-RAM over a 16-bit bus, so the loops' cache fit
   may count for more there.

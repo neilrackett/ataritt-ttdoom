@@ -72,7 +72,7 @@ fi
 for r in $RUNS; do
   while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-6}" ]; do sleep 1; done
   IFS=: read -r d m t <<< "$r"
-  DEMO=$d TTRAM=${t:-16} TAG=pgo${t:-} "$HERE/run.sh" "$GEN" "$m" > /dev/null &
+  DEMO=$d TTRAM=$t TAG=pgo$t "$HERE/run.sh" "$GEN" "$m" > /dev/null &
 done
 wait
 
@@ -82,7 +82,7 @@ cd "$T"
 n=0
 for r in $RUNS; do
   IFS=: read -r d m t <<< "$r"
-  d=$BENCH/runs/tt_${GEN}_${m}_${d}_pgo${t:-}/hd/PGO.DAT
+  d=$BENCH/runs/tt_${GEN}_${m}_${d}_pgo$t/hd/PGO.DAT
   [ -s "$d" ] || { echo "no profile from $r ($d)" >&2; exit 1; }
   cp "$d" "build/$V/pgo$n.dat"
   stcmd m68k-atari-mintelf-gcov-tool merge-stream "build/$V/pgo$n.dat"

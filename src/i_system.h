@@ -43,8 +43,8 @@ byte*	I_ZoneBase (int *size);
 // I_ZoneBase found no room for the WAD files beside the zone.
 byte*	I_AllocWad (int length);
 
-// There is memory for copies of the textures that are quicker to draw from
-boolean	I_ZoneIsBig (void);
+// What was free for the zone and the WAD files, in bytes
+int	I_FreeMemory (void);
 
 
 // Called by D_DoomLoop,

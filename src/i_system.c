@@ -131,10 +131,6 @@ static int super_enabled = 0;
 
 
 
-// The zone on a machine with 4 MB: about what one level and what it draws
-// take. With more free, I_ZoneBase makes the zone bigger.
-int	ram_used = 39*1024*1025/16;
-
 
 void
 I_Tactile
@@ -153,23 +149,18 @@ ticcmd_t*	I_BaseTiccmd(void)
 }
 
 
-int  I_GetHeapSize (void)
-{
-    return ram_used;
-}
-
 // What is allocated outside the zone after it: the WAD directory (about
 // 50K for the registered DOOM.WAD), the DMA sound buffers, stdio.
 #define ZONE_SPARE	(128*1024L)
 // With less Doom can't load its first level: demo1 and demo3 play in a zone
 // of 1664K and fail in one of 1536K.
 #define ZONE_MIN	(1536*1024L)
-
+// The zone on a machine with 4 MB: about what one level and what it draws
+// take
+#define ZONE_LEVEL	(39*1024*1025/16)
 // With the WAD files held in memory (W_HoldFiles) a smaller zone does: a lump
 // purged from it and needed again is copied, not read
-#define ZONE_HELD	(ram_used - 256*1024L)
-// Room for more than a level and what it draws: I_ZoneIsBig
-#define ZONE_BIG	(4*1024*1024L)
+#define ZONE_HELD	(ZONE_LEVEL - 256*1024L)
 // The most the zone can use, besides the WAD files' lumps
 #define ZONE_MAX	(8*1024*1024L)
 
@@ -178,12 +169,11 @@ static void *I_AllocAligned (long length);
 // The WAD files fit in memory beside the zone (I_AllocWad)
 static boolean	holdwads;
 
-// (I_ZoneIsBig)
-static boolean	zoneisbig;
+static int	freememory;
 
-boolean I_ZoneIsBig (void)
+int I_FreeMemory (void)
 {
-    return zoneisbig;
+    return freememory;
 }
 
 byte* I_ZoneBase (int*	size)
@@ -194,33 +184,27 @@ byte* I_ZoneBase (int*	size)
     // otherwise leave no room for them
     atari_vmode_reserve();
 
-    st = Mxalloc(-1, 0);
-    alt = Mxalloc(-1, 1);
-    // GEMDOS before a TT's has no Mxalloc (EINVFN), and one kind of RAM
-    if (st < 0)
-	st = Malloc(-1);
+    st = atari_alloc_st_ram(-1);
+    alt = Mxalloc(-1, 1);	// (an error, negative, where st is Malloc's)
 
     // The zone takes what is free in the kind of RAM that has most, less
-    // ZONE_SPARE. With more than ram_used, the WAD files come first, if they
+    // ZONE_SPARE. With more than ZONE_LEVEL, the WAD files come first, if they
     // fit beside the zone (W_HoldFiles); if they don't, the bigger zone
     // keeps their lumps from being purged and read again.
     avail = (alt > st ? alt : st) - ZONE_SPARE;
     if (avail < ZONE_MIN)
 	I_Error("Not enough memory available");
-    if (avail > ram_used)
+    freememory = avail;
+    if (avail > ZONE_LEVEL)
     {
 	long	wads = W_FilesLength (wadfiles);
-	long	most = ZONE_MAX;
 
+	if (avail > ZONE_MAX + wads)
+	    avail = ZONE_MAX + wads;
 	holdwads = wads && avail - wads >= ZONE_HELD;
 	if (holdwads)
 	    avail -= wads;
-	else
-	    most += wads;
-	if (avail > most)
-	    avail = most;
     }
-    zoneisbig = holdwads || avail >= ZONE_BIG;
     *size = avail;
     unsigned long memavail = Malloc(-1);
     printf("Memory available: %ld\n", memavail);

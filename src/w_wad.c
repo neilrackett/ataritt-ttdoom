@@ -324,21 +324,30 @@ void W_Reload (void)
 
 
 
-// Lumps by their names, for W_CheckNumForName: the last lump first, as a
-// later file's lump comes before an earlier one's
-#define LUMPHASH	256
-
-static short		lumphash[LUMPHASH];	// -1 for none
-static short*		lumphashnext;
-
-static int W_NameHash (const int* name)
+void W_MakeName (int name8[2], const char* name)
 {
-    unsigned	h = name[0] ^ (name[1] << 3);
+    char*	s = (char *)name8;
+    int		i;
+
+    // (a level looks up a few thousand: toupper is a call a letter)
+    name8[0] = name8[1] = 0;
+    for (i=0 ; i<8 && name[i] ; i++)
+	s[i] = name[i] >= 'a' && name[i] <= 'z' ? name[i] - 32 : name[i];
+}
+
+int W_NameHash (const int name8[2])
+{
+    unsigned	h = name8[0] ^ (name8[1] << 3);
 
     h += h >> 16;
     h ^= h >> 5;
-    return (h ^ (h >> 8)) & (LUMPHASH-1);
+    return (h ^ (h >> 8)) & (NAMEHASH-1);
 }
+
+// Lumps by their names, for W_CheckNumForName: the last lump first, as a
+// later file's lump comes before an earlier one's
+static short		lumphash[NAMEHASH];	// -1 for none
+static short*		lumphashnext;
 
 static void W_InitHash (void)
 {
@@ -463,9 +472,7 @@ void W_InitMultipleFiles (char** filenames)
 
     memset (lumpcache,0, size);
     W_InitHash ();
-
-    if (!reloadname)
-	W_HoldFiles ();
+    W_HoldFiles ();
 }
 
 
@@ -503,36 +510,18 @@ int W_NumLumps (void)
 
 int W_CheckNumForName (char* name)
 {
-    union {
-	char	s[9];
-	int	x[2];
-	
-    } name8;
-    
-    int		v1;
-    int		v2;
+    int		name8[2];
     int		i;
     lumpinfo_t*	lump_p;
 
-    // make the name into two integers for easy compares
-    strncpy (name8.s,name,8);
-
-    // in case the name was a fill 8 chars
-    name8.s[8] = 0;
-
-    // case insensitive
-    strupr (name8.s);		
-
-    v1 = name8.x[0];
-    v2 = name8.x[1];
-
+    W_MakeName (name8, name);
 
     // the last first, so patch lump files take precedence
-    for (i=lumphash[W_NameHash (name8.x)] ; i>=0 ; i=lumphashnext[i])
+    for (i=lumphash[W_NameHash (name8)] ; i>=0 ; i=lumphashnext[i])
     {
 	lump_p = &lumpinfo[i];
-	if ( *(int *)lump_p->name == v1
-	     && *(int *)&lump_p->name[4] == v2)
+	if ( *(int *)lump_p->name == name8[0]
+	     && *(int *)&lump_p->name[4] == name8[1])
 	{
 	    return i;
 	}
@@ -656,6 +645,23 @@ W_CacheLumpNum
     }
 	
     return lumpcache[lump];
+}
+
+
+
+//
+// W_LumpToRead
+// A lump to read something from now: where it is, if its file is held in
+//  memory, so that it takes no room in the zone. But not at an odd address,
+//  where a 68000 can't read a word.
+//
+const void* W_LumpToRead (int lump)
+{
+    const lumpinfo_t*	l = lumpinfo + lump;
+
+    if (l->handle == HELD_HANDLE && !(l->position & 1))
+	return (const void *)l->position;
+    return W_CacheLumpNum (lump, PU_CACHE);
 }
 
 

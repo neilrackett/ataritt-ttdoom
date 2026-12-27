@@ -239,7 +239,7 @@ void R_GenerateComposite (int texnum)
     byte*		block;
     texture_t*		texture;
     texpatch_t*		patch;	
-    patch_t*		realpatch;
+    const patch_t*	realpatch;
     int			x;
     int			x1;
     int			x2;
@@ -264,7 +264,7 @@ void R_GenerateComposite (int texnum)
 	 i<texture->patchcount;
 	 i++, patch++)
     {
-	realpatch = W_CacheLumpNum (patch->patch, PU_CACHE);
+	realpatch = W_LumpToRead (patch->patch);
 	x1 = patch->originx;
 	x2 = x1 + SHORT(realpatch->width);
 
@@ -307,7 +307,7 @@ void R_GenerateLookup (int texnum)
     texture_t*		texture;
     byte*		patchcount;	// patchcount[texture->width]
     texpatch_t*		patch;	
-    patch_t*		realpatch;
+    const patch_t*	realpatch;
     int			x;
     int			x1;
     int			x2;
@@ -336,7 +336,7 @@ void R_GenerateLookup (int texnum)
 	 i<texture->patchcount;
 	 i++, patch++)
     {
-	realpatch = W_CacheLumpNum (patch->patch, PU_CACHE);
+	realpatch = W_LumpToRead (patch->patch);
 	x1 = patch->originx;
 	x2 = x1 + SHORT(realpatch->width);
 	
@@ -431,13 +431,20 @@ byte* R_MakeStrip (int tex)
     strip = (byte *)(((unsigned long)block + 15) & ~15ul);
     for (x = 0 ; x < width ; x++)
     {
-	const byte*	column = R_GetColumnSlow (tex, x);
-	byte*		dest = strip + (x << STRIPSHIFT);
+	const int	lump = texturecolumnlump[tex][x];
+	const byte*	column = lump > 0
+	    ? (const byte *)W_LumpToRead (lump) + texturecolumnofs[tex][x]
+	    : R_GetColumnSlow (tex, x);
+	byte*		dest = strip + (x << STRIPSHIFT) + STRIPTOP;
 
-	memcpy (dest, column + 128 - STRIPTOP, STRIPTOP);
-	memcpy (dest + STRIPTOP, column, 128);
-	memcpy (dest + STRIPTOP + 128, column, 128 - STRIPTOP);
+	// (the second time from the first copy, which is at an even address)
+	memcpy (dest, column, 128);
+	memcpy (dest + 128, dest, 128 - STRIPTOP);
+	memcpy (dest - STRIPTOP, dest + 128 - STRIPTOP, STRIPTOP);
     }
+    // The columns of more than one patch: the walls don't need them again
+    if (texturecomposite[tex])
+	Z_Free (texturecomposite[tex]);
     texturestrips[tex].columns = strip;
     texturestrips[tex].mask = (width - 1) << STRIPSHIFT;
     Z_ChangeTag (block, PU_CACHE);
@@ -534,7 +541,7 @@ void R_InitTextures (void)
     texturewidthmask = Z_Malloc (numtextures*4, PU_STATIC, 0);
     textureheight = Z_Malloc (numtextures*4, PU_STATIC, 0);
 #ifdef TEXTURESTRIPS
-    if (I_ZoneIsBig ())
+    if (I_FreeMemory () >= STRIPS_MEMORY)
     {
 	texturestrips = Z_Malloc (numtextures*sizeof(*texturestrips), PU_STATIC, 0);
 	memset (texturestrips, 0, numtextures*sizeof(*texturestrips));
@@ -584,7 +591,7 @@ void R_InitTextures (void)
 	texture->height = SHORT(mtexture->height);
 	texture->patchcount = SHORT(mtexture->patchcount);
 
-	memcpy (texture->name, mtexture->name, sizeof(texture->name));
+	W_MakeName ((int *)texture->name, mtexture->name);
 	mpatch = &mtexture->patches[0];
 	patch = &texture->patches[0];
 
@@ -662,7 +669,7 @@ void R_InitFlats (void)
 void R_InitSpriteLumps (void)
 {
     int		i;
-    patch_t	*patch;
+    const patch_t	*patch;
 	
     firstspritelump = W_GetNumForName ("S_START") + 1;
     lastspritelump = W_GetNumForName ("S_END") - 1;
@@ -677,7 +684,7 @@ void R_InitSpriteLumps (void)
 	if (!(i&63))
 	    printf (".");
 
-	patch = W_CacheLumpNum (firstspritelump+i, PU_CACHE);
+	patch = W_LumpToRead (firstspritelump+i);
 	spritewidth[i] = SHORT(patch->width)<<FRACBITS;
 	spriteoffset[i] = SHORT(patch->leftoffset)<<FRACBITS;
 	spritetopoffset[i] = SHORT(patch->topoffset)<<FRACBITS;
@@ -843,23 +850,11 @@ int R_FlatNumForName (char* name)
 // Check whether texture is available.
 // Filter out NoTexture indicator.
 //
-// By a hash of the name, in either case: a level looks up three names a
-//  side, a thousand or more, and comparing each with every texture's took a
-//  second of its load on a TT and more on an ST.
-#define TEXTUREHASH	128
-
-static short		texturehash[TEXTUREHASH];	// the first, -1 for none
+// By a hash of the name: a level looks up three names a side, a thousand or
+//  more, and comparing each with every texture's took a second of its load
+//  on a TT and more on an ST.
+static short		texturehash[NAMEHASH];	// the first, -1 for none
 static short*		texturehashnext;
-
-static int R_TextureHash (const char* name)
-{
-    unsigned	h = 0;
-    int		i;
-
-    for (i=0 ; i<8 && name[i] ; i++)
-	h += h + (name[i] & 0xdf);
-    return h & (TEXTUREHASH-1);
-}
 
 static void R_InitTextureHash (void)
 {
@@ -871,7 +866,7 @@ static void R_InitTextureHash (void)
     // the last first, as of two of a name the first is found
     for (i=numtextures-1 ; i>=0 ; i--)
     {
-	h = R_TextureHash (textures[i]->name);
+	h = W_NameHash ((const int *)textures[i]->name);
 	texturehashnext[i] = texturehash[h];
 	texturehash[h] = i;
     }
@@ -879,15 +874,21 @@ static void R_InitTextureHash (void)
 
 int	R_CheckTextureNumForName (char *name)
 {
+    int		name8[2];
     int		i;
 
     // "NoTexture" marker.
     if (name[0] == '-')		
 	return 0;
 		
-    for (i=texturehash[R_TextureHash (name)] ; i>=0 ; i=texturehashnext[i])
-	if (!strncasecmp (textures[i]->name, name, 8) )
+    W_MakeName (name8, name);
+    for (i=texturehash[W_NameHash (name8)] ; i>=0 ; i=texturehashnext[i])
+    {
+	const int*	texname = (const int *)textures[i]->name;
+
+	if (texname[0] == name8[0] && texname[1] == name8[1])
 	    return i;
+    }
 		
     return -1;
 }
@@ -939,6 +940,14 @@ void R_PrecacheLevel (void)
     thinker_t*		th;
     spriteframe_t*	sf;
 
+    // What a texture is drawn from, in texturepresent
+    enum { PATCHES = 1, STRIP = 2 };
+#ifdef TEXTURESTRIPS
+    const int		wall = texturestrips ? STRIP : PATCHES;
+#else
+    const int		wall = PATCHES;
+#endif
+
     if (demoplayback)
 	return;
     
@@ -973,28 +982,19 @@ void R_PrecacheLevel (void)
     texturepresent = alloca(numtextures);
     memset (texturepresent,0, numtextures);
 	
-    for (i=0 ; i<numsides ; i++)
-    {
-	texturepresent[sides[i].toptexture] = 1;
-	texturepresent[sides[i].midtexture] = 1;
-	texturepresent[sides[i].bottomtexture] = 1;
-    }
-#ifdef TEXTURESTRIPS
-    // Those a wall is drawn with, from their strips: all but the middle ones
-    // of two sided lines
-    if (texturestrips)
-    {
-	for (i=0 ; i<numsides ; i++)
+    // The middle ones of two sided lines are drawn from their patches
+    // (R_RenderMaskedSegRange), and walls from their strips, if there are any
+    for (i=0 ; i<numlines ; i++)
+	for (j=0 ; j<2 && lines[i].sidenum[j] != -1 ; j++)
 	{
-	    texturepresent[sides[i].toptexture] = 2;
-	    texturepresent[sides[i].bottomtexture] = 2;
+	    const side_t*	side = &sides[lines[i].sidenum[j]];
+
+	    texturepresent[side->toptexture] |= wall;
+	    texturepresent[side->bottomtexture] |= wall;
+	    texturepresent[side->midtexture]
+		|= lines[i].sidenum[1] == -1 ? wall : PATCHES;
 	}
-	for (i=0 ; i<numlines ; i++)
-	    if (lines[i].sidenum[1] == -1)
-		texturepresent[sides[lines[i].sidenum[0]].midtexture] = 2;
-	texturepresent[0] = 0;		// no texture
-    }
-#endif
+    texturepresent[0] = 0;		// no texture
 
     // Sky texture is always present.
     // Note that F_SKY1 is the name used to
@@ -1002,7 +1002,7 @@ void R_PrecacheLevel (void)
     //  while the sky texture is stored like
     //  a wall texture, with an episode dependend
     //  name.
-    texturepresent[skytexture] = 1;
+    texturepresent[skytexture] |= wall;
 	
     texturememory = 0;
     for (i=0 ; i<numtextures ; i++)
@@ -1012,14 +1012,15 @@ void R_PrecacheLevel (void)
 
 	texture = textures[i];
 	
-	for (j=0 ; j<texture->patchcount ; j++)
-	{
-	    lump = texture->patches[j].patch;
-	    texturememory += lumpinfo[lump].size;
-	    W_CacheLumpNum(lump , PU_CACHE);
-	}
+	if (texturepresent[i] & PATCHES)
+	    for (j=0 ; j<texture->patchcount ; j++)
+	    {
+		lump = texture->patches[j].patch;
+		texturememory += lumpinfo[lump].size;
+		W_CacheLumpNum(lump , PU_CACHE);
+	    }
 #ifdef TEXTURESTRIPS
-	if (texturepresent[i] == 2 && !texturestrips[i].columns)
+	if ((texturepresent[i] & STRIP) && !texturestrips[i].columns)
 	    R_MakeStrip (i);
 #endif
     }

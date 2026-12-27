@@ -63,6 +63,7 @@ rcsid[] = "$Id: i_unix.c,v 1.5 1997/02/03 22:45:10 b1 Exp $";
 #include "w_wad.h"
 #include "atari_ym.h"
 #include "atari_opl.h"
+#include "atari_vmode.h"
 
 #include "doomdef.h"
 
@@ -994,19 +995,8 @@ I_InitSound()
   }
 
   if (!nosfx) {
-    // We need the DMA sound buffers to be in ST memory, hence use Mxalloc when we can.
-    // The docs claim that Mxalloc needs GEMDOS version >= 0.19, so check for that and fall back
-    // to Malloc otherwise.
-    short gemdos = Sversion();
-    unsigned char major = gemdos & 0xff, minor = (gemdos >> 8) & 0xff;
-    boolean mxalloc_supported = major > 0 || minor >= 0x19;
-    fprintf(stderr, "I_InitSound: GEMDOS %02x.%02x (Mxalloc: %d)\n", major, minor, mxalloc_supported);
-    long addr;
-    if (mxalloc_supported) {
-      addr = Mxalloc(4*MIXBUFFERSIZE, 0);
-    } else {
-      addr = Malloc(4*MIXBUFFERSIZE);
-    }
+    // DMA sound plays from ST-RAM alone
+    long addr = atari_alloc_st_ram(4*MIXBUFFERSIZE);
     if (addr <= 0) {
       I_Error("I_InitSound: failed to allocate DMA sound mixbuffer");
     }

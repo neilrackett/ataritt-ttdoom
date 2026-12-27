@@ -396,13 +396,13 @@ void R_DrawMaskedColumn (column_t* column)
 
 #if defined(USEASM) && defined(__M68020__)
 // 68020+ (TTDOOM): a masked column's posts as column records, to draw
-// together with R_DrawColumns as walls do theirs. A post through colfunc
+// together (R_DrawLongColumns), as walls do theirs. A post through colfunc
 // went through the dc_ globals to R_DrawColumn, which set up one record
-// and drew it: the same R_SetupColumn on the same values, so the same
-// pixels. But for a post's first, which rounding can put a row above it:
-// id's loop wrapped that to row 127, some 100 bytes past the post and often
-// past the lump. Here (long columns, counted from the pad byte above the
-// post, so that no row is negative) it is the pad, a copy of row 0.
+// and drew it: the same sums here, so the same pixels. But for a post's
+// first, which rounding can put a row above it: id's loop wrapped that to
+// row 127, some 100 bytes past the post and often past the lump. Here,
+// counted from the pad byte above the post, so that no row is negative, it
+// is the pad, a copy of row 0.
 #define MAXMASKEDCOLS	256
 #define MAXCOLUMNPOSTS	128	// a column has fewer posts than this
 static colrec_t		maskedcols[MAXMASKEDCOLS];
@@ -523,7 +523,7 @@ R_DrawVisSpriteColumns (const vissprite_t* vis, const patch_t* patch, const int 
     {
 	if (c > maskedcols + MAXMASKEDCOLS - MAXCOLUMNPOSTS)
 	{
-	    R_DrawLongColumnsShift (maskedcols, c, shift);
+	    R_DrawColumnsShift (maskedcols, c, shift, 0);
 	    c = maskedcols;
 	}
 	c = R_SetupMaskedColumn
@@ -532,7 +532,7 @@ R_DrawVisSpriteColumns (const vissprite_t* vis, const patch_t* patch, const int 
 	     x, colormap, iscale, texturemid, scale, topscreen,
 	     fclip[x], cclip[x], shift);
     }
-    R_DrawLongColumnsShift (maskedcols, c, shift);
+    R_DrawColumnsShift (maskedcols, c, shift, 0);
     dc_x = x;
 }
 

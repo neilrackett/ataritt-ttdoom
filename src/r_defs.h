@@ -501,7 +501,7 @@ typedef struct
   int			minx;
   int			maxx;
   
-  // leave pads for [minx-1]/[maxx+1]
+  // leave pads for [maxx+1] (and for id's [minx-1], which nothing uses now)
   
   byte		pad1;
   // Here lies the rub for all

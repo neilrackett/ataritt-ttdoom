@@ -230,8 +230,9 @@ static __attribute__((unused)) int32_t divs(int32_t a, int16_t b) {
 
 #if defined(USEASM) && defined(__M68020__)
 // 68020+ (TTDOOM): the seg loop only notes each wall tier it finds
-// (segtiers); after it, R_DrawSegTiers fetches their columns and sets them
-// up as column records (R_SetupColumn), and R_DrawColumns draws those. The
+// (segtiers); after it, R_DrawSegTiers, or R_DrawStripTiers where there are
+// strips (r_data.h), fetches their columns and sets them up as column
+// records, and R_DrawColumns draws those. The
 // loop, the fetch and set-up and the drawer in turn didn't fit the 68030's
 // 256-byte instruction cache: in three loops each mostly does (under
 // Hatari: walls 2-3 ms a frame faster in low detail, 4 in high). The loop's
@@ -239,7 +240,9 @@ static __attribute__((unused)) int32_t divs(int32_t a, int16_t b) {
 // and each detail level has its own loop.
 static colrec_t		segcols[3*SCREENWIDTH];
 
-// A wall tier as the seg loop finds it, set up as a column afterwards
+// A wall tier as the seg loop finds it, set up as a column afterwards.
+// R_DrawStripTiersAt reads these in assembler, a field after the other: keep
+// the order and the sizes.
 typedef struct
 {
     short		x;
@@ -272,14 +275,14 @@ R_DrawSegTiers (const segtier_t* t, const segtier_t* end, const int shift)
 	source = R_GetCachedColumn (t->tex, t->texturecolumn);
 	if (!source)
 	{
-	    R_DrawColumnsShift (segcols, c, shift);
+	    R_DrawColumnsShift (segcols, c, shift, 1);
 	    c = segcols;
 	    source = R_GetColumnSlow (t->tex, t->texturecolumn);
 	}
 	R_SetupColumn (c++, t->x, t->yl, t->yh, source, t->colormap,
-		       t->iscale, t->texturemid, shift, 1);
+		       t->iscale, t->texturemid, shift);
     }
-    R_DrawColumnsShift (segcols, c, shift);
+    R_DrawColumnsShift (segcols, c, shift, 1);
 }
 
 // The same from strips (texturestrips), which are made before (R_SegStrips):
@@ -360,9 +363,9 @@ R_DrawStripTiersAt (const segtier_t* t, const segtier_t* end, const int shift)
 	  [strip] "i" (STRIPSHIFT)
 	: "d0", "d1", "d2", "d3", "d7", "cc", "memory");
     if (rw_longrows)
-	R_DrawLongColumnsShift (segcols, c, shift);
+	R_DrawColumnsShift (segcols, c, shift, 0);
     else
-	R_DrawColumnsShift (segcols, c, shift);
+	R_DrawColumnsShift (segcols, c, shift, 1);
 }
 
 // A tier's texturemid for a strip: its top row (at height top) the
@@ -421,7 +424,7 @@ static inline __attribute__((always_inline)) void R_SegStrips (void)
 // 2. R_SegTierColumns: the texture column, light and scale of the columns
 //    that have a tier. Columns clipped away skip the multiplies and the
 //    divide the single loop did for every textured column.
-// 3. R_DrawSegTiers, as before.
+// 3. R_DrawSegTiers or R_DrawStripTiers, and the drawers.
 // The same values as id's loop: a column's scale is the seg's first plus
 // its step times the columns since, which is what adding the step each
 // column comes to.

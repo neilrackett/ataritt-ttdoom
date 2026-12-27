@@ -15,14 +15,16 @@
 # - I_Error (where every timedemo ends) doesn't wait for a key, so
 #   BENCH.TOS runs on unattended.
 # - "BENCH READS": the lumps read from the WAD while the demo was timed
-#   (Doom doesn't precache a level for a demo), which cost no emulated time
-#   under Hatari and real time on a TT. "BENCH LOADS": those read before it,
-#   by the start-up and the level.
-# - -benchzone KB: a zone no bigger than that, as on a machine with less
-#   free memory.
+#   (Doom doesn't precache a level for a demo) or since the level was loaded,
+#   which cost no emulated time under Hatari and real time on a TT; those
+#   copied from a WAD held in memory; and the textures made into strips
+#   (r_data.h). "BENCH LOADS": the same before it, by the start-up and the
+#   level.
+# - -benchzone KB: no more memory free than that for the zone and the WAD
+#   files, as on a machine with less (I_ZoneBase).
 # - -benchtics N: a demo ends at tic N (default 600).
-# - -framehash (not the last argument): a line per frame with a hash of
-#   screens[0], to compare two builds' frames (framecmp.py).
+# - -framehash: a line per frame with a hash of screens[0], to compare two
+#   builds' frames (framecmp.py).
 # - -playdemo NAME (real play: as many tics a frame as TryRunTics runs)
 #   ends there too, with "played N gametics in R realtics, F frames".
 #   -benchpace PCT runs the tic clock PCT% as fast: at 190, Hatari's TT has
@@ -58,7 +60,6 @@ int bench_tics = 600;		// -benchtics N: where a demo or fuzz run ends
 int bench_pace = 100;		// -benchpace PCT: the tic clock's speed
 unsigned long bench_fuzz;	// -benchfuzz SEED: generated ticcmds
 int bench_frames, bench_t0;	// frames drawn and the time since BENCH START
-int bench_framehash;		// -framehash: a hash of every frame
 """, 1)
 s = s.replace("""    myargc = argc; 
     myargv = argv; """, """    static char bench_buf[256];
@@ -97,9 +98,7 @@ s = s.replace("""    myargc = argc;
 		break;
 	    }
 	for (k = 1; k < argc - 1; k++)
-	    if (!strcmp (argv[k], "-framehash"))
-		bench_framehash = 1;
-	    else if (!strcmp (argv[k], "-benchtics"))
+	    if (!strcmp (argv[k], "-benchtics"))
 		bench_tics = atoi (argv[k + 1]);
 	    else if (!strcmp (argv[k], "-benchpace"))
 		bench_pace = atoi (argv[k + 1]);
@@ -435,14 +434,15 @@ s = p.read_text()
 old = "    getchar();\n    exit(-1);"
 assert old in s
 s = s.replace(old, "    exit(-1);", 1)
-# -benchzone KB: a zone no bigger than that, as on a machine with less
-# free memory (a real TT's desk accessories and drivers)
-old = "    unsigned long memavail = Malloc(-1);"
-assert old in s
+# -benchzone KB: no more than that free, as on a machine with less (a real
+# TT's desk accessories and drivers): before what it is used for is decided,
+# and after the check that a level fits
+old = "    freememory = avail;\n"
+assert s.count(old) == 1
 s = s.replace(old, """    {
 	int p = M_CheckParm ("-benchzone");
-	if (p && p < myargc - 1 && atoi (myargv[p + 1]) * 1024 < *size)
-	    *size = atoi (myargv[p + 1]) * 1024;
+	if (p && p < myargc - 1 && atoi (myargv[p + 1]) * 1024L < avail)
+	    avail = atoi (myargv[p + 1]) * 1024L;
     }
 """ + old, 1)
 p.write_text(s)
@@ -468,17 +468,33 @@ assert old in s
 s = s.replace(old, old + "    bench_reads++;\n    bench_readbytes += l->size;\n", 1)
 old = "\nvoid\nW_ReadLump\n("
 assert s.count(old) == 1
-s = s.replace(old, "\nint bench_reads, bench_readbytes;\n" + old, 1)
+s = s.replace(old, """
+int bench_reads, bench_readbytes, bench_copies, bench_strips;
+// The lines BENCH LOADS and BENCH READS: the counts since the last
+void bench_counts (const char *what)
+{
+    fprintf (stderr, "BENCH %s %d lumps, %d bytes, %d copied, %d strips\\n",
+	     what, bench_reads, bench_readbytes, bench_copies, bench_strips);
+    bench_reads = bench_readbytes = bench_copies = bench_strips = 0;
+}
+""" + old, 1)
+old = "	memcpy (dest, (void *)l->position, l->size);\n"
+if old in s:
+    s = s.replace(old, old + "	bench_copies++;\n", 1)
 p.write_text(s)
+p = root / "src/r_data.c"
+s = p.read_text()
+old = "    Z_ChangeTag (block, PU_CACHE);\n    return strip;\n"
+if old in s:
+    s = s.replace(old, "    { extern int bench_strips; bench_strips++; }\n" + old, 1)
+    p.write_text(s)
 p = root / "src/g_game.c"
 s = p.read_text()
 old = "    starttime = I_GetTime (); \n"
 assert old in s
 s = s.replace(old, old + """    {
-	extern int bench_reads, bench_readbytes;
-	fprintf (stderr, "BENCH LOADS %d lumps, %d bytes\\n",
-		 bench_reads, bench_readbytes);
-	bench_reads = bench_readbytes = 0;
+	extern void bench_counts (const char *what);
+	bench_counts ("LOADS");
     }
 """, 1)
 old = """	fprintf (stderr, "BENCH STATE tic %d mobjs %d rnd %d hash %08lx\\n",
@@ -486,9 +502,8 @@ old = """	fprintf (stderr, "BENCH STATE tic %d mobjs %d rnd %d hash %08lx\\n",
 """
 assert old in s
 s = s.replace(old, old + """	{
-	    extern int bench_reads, bench_readbytes;
-	    fprintf (stderr, "BENCH READS %d lumps, %d bytes\\n",
-		     bench_reads, bench_readbytes);
+	    extern void bench_counts (const char *what);
+	    bench_counts ("READS");
 	}
 	if (!timingdemo)
 	{
@@ -613,6 +628,9 @@ static void bench_fuzzcmd (ticcmd_t* cmd)
 		 gamemap, bench_deephash ());
     if (bench_fztic >= bench_tics)
     {
+	extern void bench_counts (const char *what);
+	bench_counts ("READS");
+	fprintf (stderr, "BENCH TIME %d realtics\\n", I_GetTime () - starttime);
 	fflush (stderr);
 	I_Error ("fuzzed %i tics", bench_fztic);
     }
@@ -640,12 +658,17 @@ s = p.read_text()
 old = "void I_FinishUpdate (void)\n{\n"
 assert old in s
 s = s.replace(old, """// -framehash: a line per frame, FH and the tic and a hash of screens[0]
-void bench_hashframe (void)
+static void bench_hashframe (void)
 {
+    static int on = -1;
     extern int gametic;
     const unsigned long *p = (const unsigned long *)screens[0];
     unsigned long h = 0;
     int n;
+    if (on < 0)
+	on = M_CheckParm ("-framehash") != 0;
+    if (!on)
+	return;
     for (n = SCREENWIDTH * SCREENHEIGHT / 16; n--; p += 4)
     {
 	h = h * 33 + p[0];
@@ -658,10 +681,9 @@ void bench_hashframe (void)
 
 """ + old, 1)
 s = s.replace(old, old + """    {
-	extern int bench_frames, bench_framehash;
+	extern int bench_frames;
 	bench_frames++;
-	if (bench_framehash)
-	    bench_hashframe ();
+	bench_hashframe ();
     }
 """, 1)
 p.write_text(s)
@@ -774,13 +796,11 @@ s = s.replace(old, """	{
 """ + old, 1)
 old = """    if (bench_fztic >= bench_tics)
     {
-	fflush (stderr);"""
+"""
 assert old in s
-s = s.replace(old, """    if (bench_fztic >= bench_tics)
-    {
-	extern void bench_rcheck_report (void);
+s = s.replace(old, old + """	extern void bench_rcheck_report (void);
 	bench_rcheck_report ();
-	fflush (stderr);""", 1)
+""", 1)
 p.write_text(s)
 
 # The file the move reads: TTALIGN.TOS (see above)

@@ -57,9 +57,7 @@ static void (*doom_palette)(const unsigned char *colors);
 static void first_palette(const unsigned char *colors);
 static void end_logo(void);
 static void set_mode(void);
-#ifndef TTDOOM
 static void init_tables(void);
-#endif
 
 void I_ShutdownGraphics(void)
 {
@@ -387,9 +385,7 @@ void I_InitGraphics(void)
     {
 	/* In the game's mode since I_StartLogo, and the logo stays until the
 	 * first picture is drawn: 1.6 s more on an ST */
-#ifndef TTDOOM
 	init_tables();
-#endif
 	doom_palette = set_doom_palette;
 	set_doom_palette = first_palette;
 	return;
@@ -398,10 +394,10 @@ void I_InitGraphics(void)
     printf("Replacing keyboard interrupt.\n");
     old_interrupt_handler = *(void**)0x118;
     *(void**)0x118 = keyboard_interrupt;
+    init_tables();
 #ifdef TTDOOM
     printf("Setting 320x240 256-colour mode...\n");
 #else
-    init_tables();
     printf("Setting the screen mode...\n");
 #endif
     fflush(stdout);
@@ -436,14 +432,10 @@ static void set_mode(void)
      * draw over the picture. */
     (void)Cconws("\33f");
     st_screen = vmode.screen;
-#ifndef TTDOOM
-    if (atari_vmode_planes() != 8)
-	return;
-#endif
-    init_c2p_8bpp(vmode.stride, vmode.falcon);
+    if (atari_vmode_planes() == 8)
+	init_c2p_8bpp(vmode.stride, vmode.falcon);
 }
 
-#ifndef TTDOOM
 /* The C2P's tables for an ST's screen: 256 colours need none */
 static void init_tables(void)
 {
@@ -460,7 +452,6 @@ static void init_tables(void)
     }
     init_c2p_table(atari_vmode_planes());
 }
-#endif
 
 /*
  * The start-up text, or the logo

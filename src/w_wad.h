@@ -70,6 +70,12 @@ int	W_FilesLength (char** filenames);
 void    W_InitMultipleFiles (char** filenames);
 void    W_Reload (void);
 
+// A lump's or a texture's name to look it up by, in capitals and padded with
+// zeros: two ints to compare, and a hash of them
+#define NAMEHASH	256
+void	W_MakeName (int name8[2], const char* name);
+int	W_NameHash (const int name8[2]);
+
 int	W_CheckNumForName (char* name);
 int	W_GetNumForName (char* name);
 
@@ -77,6 +83,7 @@ int	W_LumpLength (int lump);
 void    W_ReadLump (int lump, void *dest);
 
 void*	W_CacheLumpNum (int lump, int tag);
+const void*	W_LumpToRead (int lump);
 void*	W_CacheLumpName (char* name, int tag);
 
 

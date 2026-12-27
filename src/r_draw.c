@@ -194,7 +194,7 @@ static inline __attribute__((always_inline)) void R_DrawColumnAt (const int shif
     if (dc_yh < dc_yl)
 	return;
     R_SetupColumn (&c, dc_x, dc_yl, dc_yh, dc_source, dc_colormap,
-		   dc_iscale, dc_texturemid, shift, 1);
+		   dc_iscale, dc_texturemid, shift);
     R_DrawColumnRec (&c, shift, 1);
 }
 
