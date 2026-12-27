@@ -1,7 +1,8 @@
 #ifndef ATARI_C2P_H
 #define ATARI_C2P_H
 
-void init_c2p_table();
+// An ST's screen: ST Low (4 planes, 16 colours) or ST High (1 plane, its 2)
+void init_c2p_table(int planes);
 
 // 8-plane 256-colour screen (TT Low, Falcon 8-bit): stride = bytes from one
 // picture line to the next; falcon = a Falcon (its palette registers, and
@@ -18,11 +19,6 @@ void c2p_screen(unsigned char *out, const unsigned char *in);
 void c2p_statusbar(unsigned char *out, const unsigned char *in, short y_begin, short y_end, short x_begin, short x_end);
 extern void (*set_doom_palette)(const unsigned char *colors);
 void draw_palette_table(unsigned char *st_screen);
-extern void (*install_palette)(const unsigned short *palette);
-extern void (*save_palette)(unsigned short *palette);
-// The ST's 16 colours, before init_c2p_table() has set the two above
-void install_st_palette(const unsigned short *palette);
-void save_st_palette(unsigned short *palette);
 
 // Optional: override low-res (16-pen) dithering weights from a .W16 file.
 // 4116-byte C2P_WeightSet: magic "W16\0", subset[16], weights[256][16].

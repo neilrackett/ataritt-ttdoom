@@ -105,6 +105,8 @@ stcmd make
 
 This project also includes some of my abandoned STDOOM experiments, with various optimisations to nudge it closer to being playable on an ST, including:
 
+- Runs in the best screen mode your machine and monitor have, whatever the desktop is in: 16 colours on an ST, STE or Mega STE, 256 on a TT or Falcon, and black and white on a monochrome monitor (but not a TT's)
+- Uses TT-RAM or Alt-RAM if you have any
 - Auto switch to 16MHz+cache on Atari Mega STE
 - Support for SFP-004 memory mapped FPU if you've installed a 68881 or 68882 FPU
 - Fixed low detail graphics mode, and the same F5 detail levels as TTDOOM (potato detail with flat floors and sky draws a frame in two thirds of low detail's time)

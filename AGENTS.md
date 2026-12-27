@@ -3,8 +3,8 @@
 ## What this is
 
 STDOOM is a port of Linux Doom to the Atari ST. From one source tree this repo
-builds **TTDOOM** (TT and Falcon, 320x240 in 256 colours) and **STDOOM** (ST,
-16 colours).
+builds **TTDOOM** (TT and Falcon, 320x240 in 256 colours) and **STDOOM**
+(68000: 320x200 on any of them, in 16 colours on an ST).
 
 The game sources are in `src/`, built by the root `Makefile` (the only one):
 `make` builds `dist/STDOOM.TOS` (68000) and `dist/TTDOOM.TOS` (TT/Falcon,
@@ -34,6 +34,29 @@ atarist-toolkit-docker via `stcmd`.
   (`I_Init` enters it and stays), so code that may run there must ask
   before calling `Super()` (`SUP_INQUIRE`): `Super(0L)` and `Super(ssp)`
   from supervisor mode crash (2 bombs).
+- **Screen mode:** `atari_vmode.c` picks it, saves the desktop's mode and
+  colours and puts them back, for both programs. `atari_vmode_supported()`,
+  first thing in `main`, looks at the machine (`_MCH`) and its monitor, not
+  at the mode the desktop is in; the picture is on ST-RAM pages of its own,
+  reserved before the zone. TTDOOM's modes are under "TTDOOM" below.
+  STDOOM's (since 2026-12-27; it ran in the desktop's until then, ST Medium
+  in 4 colours included):
+
+  | Machine            | Colour monitor or TV                               | Monochrome           |
+  | ------------------ | -------------------------------------------------- | -------------------- |
+  | ST, STE, Mega STE  | ST Low, 16 colours                                 | ST High              |
+  | TT                 | TT Low, 256 colours, the 200 lines in the middle   | none: a message      |
+  | Falcon             | 256 colours: VGA as the TT, RGB and TV 320x200     | ST High              |
+
+  - It converts onto the one page on show, where TTDOOM flips two.
+  - In ST High nothing but black and white is ever set: a Falcon shows
+    colours 0 and 1 as they are, where an ST only looks at which way round
+    they are, and Doom's own colour 1 there is a dark grey.
+- **Memory:** both programs load into TT-RAM or Alt-RAM where there is any
+  and take Doom's zone and screens from it (program header flags 7, the
+  linker's default). Only the display pages (`atari_vmode.c`) and the DMA
+  sound buffers (`i_sound.c`) ask for ST-RAM, through `Mxalloc`, which
+  GEMDOS before 0.19 hasn't got: those machines have nothing but ST-RAM.
 - **Start-up logo:** all of the loading is under the animated nr_ logo
   (`nr_logo.c`, `.h`: the same two files in all of Neil's games, so never
   changed here), at least three seconds of it, in the game's own mode, set
@@ -47,8 +70,8 @@ atarist-toolkit-docker via `stcmd`.
     seconds. Anything else a player must read or answer needs that too, as a
     modified game's banner does.
   - `-text` shows the text, and no logo. So do the options for testing and
-    timing and those that start in a level (`D_TextWanted`), ST Medium,
-    which the logo can't draw on, and every benchmark build.
+    timing and those that start in a level (`D_TextWanted`), and every
+    benchmark build.
   - TOS's VBL plays the logo, so the sound's handler, which replaces it, and
     the keyboard's are installed only once the logo is down
     (`I_SoundSuspendVbl` counts). Without that `nr_logo_finish()` waits for
@@ -243,10 +266,13 @@ the YM player (`atari_ym.c`) plays, as before.
   The palette is blacked out after the mode change (the desktop's colour 0
   would show the cleared screen white until Doom's first frame), and the
   C2P's palette grid diagnostic is drawn only with `-devparm`.
-- **Memory (4 MB):** `I_ZoneBase` (TTDOOM) reserves the ST-RAM display
+- **Memory (4 MB):** `I_ZoneBase` (both programs) reserves the ST-RAM display
   pages first (`atari_vmode_reserve`) and then caps the zone at what is free
   less `ZONE_SPARE` (128K for the WAD directory and stdio); with TT-RAM or
-  plenty of RAM it is the full 2.5 MB. A zone of ~2.1 MB runs the shareware
+  plenty of RAM it is the full 2.5 MB. Under `ZONE_MIN` (1536K, where the
+  first level no longer loads; demo1 and demo3 play in 1664K) it says there
+  isn't enough memory. STDOOM's zone is the full 2.5 MB on a 4 MB ST, STE or
+  Mega STE and 2.33 MB on a 4 MB TT. A zone of ~2.1 MB runs the shareware
   E1 tour and timedemo once the sounds missing from the WAD share one
   pistol copy (`I_InitSound`: they used to cost 53 copies, 300K, for good).
   Measured under Hatari on 4 MB TT (ST-RAM only) and Falcon (VGA, RGB).
@@ -614,8 +640,10 @@ the YM player (`atari_ym.c`) plays, as before.
 TOS images live in `tmp/tos/` (gitignored; `tos306uk.img` for TT; use EmuTOS
 512k or TOS 4.04 for Falcon: `ETOS512=` takes either). Run headless with `SDL_VIDEODRIVER=dummy`, pass
 `--addr24 off` (after `--machine`) whenever TT-RAM is enabled and
-`--alert-level fatal`, so no dialogs pop up. `--tos-res ttlow` boots a TT in
-TT Low for testing `STDOOM.TOS`'s 8-plane path. Over the command FIFO,
+`--alert-level fatal`, so no dialogs pop up. `--tos-res stlow|stmed|sthigh|ttlow|ttmed`
+is the mode the desktop starts in, which neither program should care about and
+both must put back. A Falcon under TOS 4.04 loses the first key pressed in the
+game, in both programs, so press one that does nothing first. Over the command FIFO,
 `hatari-event keypress 1` is the "1" key: give single-digit scancodes in hex
 (`0x01` is Esc). Frame checksums differ by a few sprite-edge pixels between
 any two builds (layout-dependent reads), so compare renderer changes within

@@ -48,9 +48,7 @@ rcsid[] = "$Id: m_bbox.c,v 1.1 1997/02/03 22:45:10 b1 Exp $";
 #include "i_system.h"
 #include "i_xpad.h"
 #include "atari_opl.h"
-#ifdef TTDOOM
 #include "atari_vmode.h"
-#endif
 #include "m_argv.h"
 #include "atari_sfp004.h"
 
@@ -156,32 +154,36 @@ int  I_GetHeapSize (void)
     return ram_used;
 }
 
-#ifdef TTDOOM
 // What is allocated outside the zone after it: the WAD directory (about
 // 50K for the registered DOOM.WAD), the DMA sound buffers, stdio.
 #define ZONE_SPARE	(128*1024L)
-#endif
+// With less Doom can't load its first level: demo1 and demo3 play in a zone
+// of 1664K and fail in one of 1536K.
+#define ZONE_MIN	(1536*1024L)
 
 static void *I_AllocAligned (long length);
 
 byte* I_ZoneBase (int*	size)
 {
     *size = ram_used;
-#ifdef TTDOOM
-    // The display pages first, in ST-RAM: on a 4 MB TT or Falcon the zone
-    // would otherwise leave no room for them. Then the zone takes what is
-    // free, up to ram_used, less ZONE_SPARE. With TT-RAM it is all of
-    // ram_used there, as before.
+    // The display pages first, in ST-RAM: on a 4 MB machine the zone would
+    // otherwise leave no room for them. Then the zone takes what is free, up
+    // to ram_used, less ZONE_SPARE. With TT-RAM it is all of ram_used there.
     atari_vmode_reserve();
     {
 	long	st = Mxalloc(-1, 0);
 	long	alt = Mxalloc(-1, 1);
-	long	avail = (alt > st ? alt : st) - ZONE_SPARE;
+	long	avail;
 
+	// GEMDOS before a TT's has no Mxalloc (EINVFN), and one kind of RAM
+	if (st < 0)
+	    st = Malloc(-1);
+	avail = (alt > st ? alt : st) - ZONE_SPARE;
+	if (avail < ZONE_MIN)
+	    I_Error("Not enough memory available");
 	if (avail < *size)
 	    *size = avail;
     }
-#endif
     unsigned long memavail = Malloc(-1);
     printf("Memory available: %ld\n", memavail);
     printf("Trying to allocate %d bytes\n", *size);

@@ -34,9 +34,7 @@ rcsid[] = "$Id: i_x.c,v 1.6 1997/02/03 22:45:10 b1 Exp $";
 #include <mint/osbind.h>
 #include "atari_c2p.h"
 #include "i_xpad.h"
-#ifdef TTDOOM
 #include "atari_vmode.h"
-#endif
 
 #include "doomstat.h"
 #include "i_system.h"
@@ -51,10 +49,6 @@ rcsid[] = "$Id: i_x.c,v 1.6 1997/02/03 22:45:10 b1 Exp $";
 
 byte		*st_screen;
 static void *old_interrupt_handler=NULL;
-#ifndef TTDOOM
-static unsigned short old_palette[256];
-static boolean palette_saved;
-#endif
 
 /* The start-up logo and the text it replaces: at the end of the file, as
  * the PGO profile knows a file's functions by their order in it */
@@ -62,9 +56,8 @@ static boolean logo_up;
 static void (*doom_palette)(const unsigned char *colors);
 static void first_palette(const unsigned char *colors);
 static void end_logo(void);
-#ifdef TTDOOM
 static void set_mode(void);
-#else
+#ifndef TTDOOM
 static void init_tables(void);
 #endif
 
@@ -74,15 +67,9 @@ void I_ShutdownGraphics(void)
 	end_logo();
     if (old_interrupt_handler)
         *(void **)0x118 = old_interrupt_handler;
-#ifndef TTDOOM
-    /* Once: I_Error comes here again after I_ShowText, maybe in user mode */
-    if (palette_saved)
-        install_palette(old_palette);
-    palette_saved = false;
-#else
-    /* The desktop's mode and colours (no-op if the mode was never set) */
+    /* The desktop's mode and colours. Once, and not if the mode was never set:
+     * I_Error comes here again after I_ShowText, maybe in user mode */
     atari_vmode_restore();
-#endif
 }
 
 
@@ -401,8 +388,7 @@ void I_InitGraphics(void)
 	/* In the game's mode since I_StartLogo, and the logo stays until the
 	 * first picture is drawn: 1.6 s more on an ST */
 #ifndef TTDOOM
-	if (Getrez() != 7)
-	    init_tables();
+	init_tables();
 #endif
 	doom_palette = set_doom_palette;
 	set_doom_palette = first_palette;
@@ -414,27 +400,15 @@ void I_InitGraphics(void)
     *(void**)0x118 = keyboard_interrupt;
 #ifdef TTDOOM
     printf("Setting 320x240 256-colour mode...\n");
+#else
+    init_tables();
+    printf("Setting the screen mode...\n");
+#endif
     fflush(stdout);
     set_mode();
-#else
-    st_screen = Physbase();
-    init_tables();
-    save_palette(old_palette);
-    palette_saved = true;
-#endif
     /* The C2P's palette grid, a diagnostic: with -devparm only */
     if (devparm)
         draw_palette_table(st_screen);
-#ifndef TTDOOM
-    printf ("Done.\n");
-    // Set cursor to home and stop blinking.
-    printf("\33H\33f\n");
-    fflush(stdout);
-    /* TT Low: the 200-line picture leaves the bottom 80 scanlines unused, so
-     * nothing redraws them - clear the console text just printed there. */
-    if (Getrez() == 7)
-        memset(st_screen + 640 * SCREENHEIGHT, 0, 320L * 480 - 640 * SCREENHEIGHT);
-#endif
 }
 
 
@@ -451,9 +425,8 @@ void InitExpand (void)
 int	inited;
 
 
-#ifdef TTDOOM
-/* TT Low or Falcon 8-bit on a fresh screen. Nothing may print after this:
- * the console writes into the picture. */
+/* The game's mode (atari_vmode.h) on a fresh screen. Nothing may print after
+ * this: the console writes into the picture. */
 static void set_mode(void)
 {
     atari_vmode_t vmode;
@@ -463,11 +436,19 @@ static void set_mode(void)
      * draw over the picture. */
     (void)Cconws("\33f");
     st_screen = vmode.screen;
+#ifndef TTDOOM
+    if (atari_vmode_planes() != 8)
+	return;
+#endif
     init_c2p_8bpp(vmode.stride, vmode.falcon);
 }
-#else
+
+#ifndef TTDOOM
+/* The C2P's tables for an ST's screen: 256 colours need none */
 static void init_tables(void)
 {
+    if (atari_vmode_planes() == 8)
+	return;
     printf("Initializing c2p tables...\n");
     int w16 = M_CheckParm("-w16");
     if (w16 && w16 + 1 < myargc) {
@@ -477,7 +458,7 @@ static void init_tables(void)
     } else {
         atari_try_install_default_w16();
     }
-    init_c2p_table();
+    init_c2p_table(atari_vmode_planes());
 }
 #endif
 
@@ -502,12 +483,6 @@ boolean I_HideText(void)
     static const __io_functions nowhere = { NULL, write_nowhere, NULL, NULL, NULL };
     static FILE	*f;
 
-#ifndef TTDOOM
-    /* STDOOM runs in the desktop's mode: ST Low, ST High and TT Low, but
-     * not ST Medium, which the logo can't draw on, nor those Doom can't */
-    if (Getrez() != 0 && Getrez() != 2 && Getrez() != 7)
-	return false;
-#endif
     if (!f)
 	f = fopencookie(NULL, "w", nowhere);
     if (!f)
@@ -548,28 +523,9 @@ void I_StartLogo(void)
 
     if (!console_out || logo_up)
 	return;
-#ifdef TTDOOM
     atari_vmode_reserve();
     ssp = Super(0L);
     set_mode();
-#else
-    ssp = Super(0L);
-    st_screen = Physbase();
-    (void)Cconws("\33f");
-    if (Getrez() == 7) {
-	/* This clears the screen, so before the logo */
-	init_tables();
-    } else {
-	install_palette = install_st_palette;
-	save_palette = save_st_palette;
-    }
-    save_palette(old_palette);
-    palette_saved = true;
-    /* ST High the way round Doom has it, a 0 black: turned over after the
-     * logo, its black page would be white until the first picture is there */
-    if (Getrez() == 2)
-	*(volatile unsigned short *)0xffff8240 = 0;
-#endif
     I_SoundSuspendVbl();
     nr_logo_start(0);
     logo_up = true;

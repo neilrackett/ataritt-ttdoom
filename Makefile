@@ -207,9 +207,10 @@ OBJS=				\
 		$(OBJDIR)/info.o				\
 		$(OBJDIR)/sounds.o		\
 		$(OBJDIR)/i_main.o		\
-		$(OBJDIR)/nr_logo.o
-# TTDOOM: the same objects, plus the TT / Falcon video mode code
-OBJSTT=$(OBJDIR)/atari_align.tt.o $(patsubst %.o,%.tt.o,$(OBJS)) $(OBJDIR)/atari_vmode.tt.o
+		$(OBJDIR)/nr_logo.o		\
+		$(OBJDIR)/atari_vmode.o
+# TTDOOM: the same objects, plus its move onto a long
+OBJSTT=$(OBJDIR)/atari_align.tt.o $(patsubst %.o,%.tt.o,$(OBJS))
 # atari_align.c's code that stays put when the program moves onto a long:
 # linked first (ALIGN_ENTRY)
 ALIGN_STUB=$(OBJDIR)/atari_align-crt0.o

@@ -32,9 +32,7 @@ rcsid[] = "$Id: i_main.c,v 1.4 1997/02/03 22:45:10 b1 Exp $";
 #include "d_main.h"
 #include "m_fixed.h"
 #include "pgo.h"
-#ifdef TTDOOM
 #include "atari_vmode.h"
-#endif
 
 // Set by a profiling build (pgo.h)
 void (*pgo_args_hook) (int *argc, char ***argv);
@@ -56,12 +54,11 @@ main
     myargv = argv; 
     M_InitFixed ();
 
-#ifdef TTDOOM
     /* TTDOOM is built for the 68030 and the TT / Falcon video: on an ST,
-     * say so (if the CPU gets this far) rather than loading the WAD first. */
+     * say so (if the CPU gets this far) rather than loading the WAD first.
+     * STDOOM has a mode for all but a TT's monochrome monitor. */
     if (!atari_vmode_supported())
 	return 1;
-#endif
  
     D_DoomMain (); 
 
