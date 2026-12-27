@@ -95,6 +95,9 @@ LINES=200 tools/bench/pgo.sh --dist  # dist/mintelf-lto-pgo-200, tools/pgo/profi
 tools/bench/pgo.sh LABEL       # gcc 13 + LTO + PGO, tmp/bench/bin/LABEL.TOS
 tools/bench/pgo.sh --dist      # the same from this tree: dist/mintelf-lto-pgo/TTDOOM.TOS
 make clean            # build/ and those programs (the WADs in dist/ stay)
+# (after an edit only what it touches is compiled: gcc lists each object's
+# headers in a .d file beside it. A change to the Makefile, or to the profile
+# PROFILE= names, compiles everything.)
 
 # TTDOOM benchmarks (Hatari, see "Testing in Hatari"): baseline vs working tree
 tools/bench/mkbuild.sh base @HEAD && tools/bench/mkbuild.sh cur

@@ -136,7 +136,6 @@ EXT=.TOS
 TARGET=STDOOM$(EXT)
 TARGETTT=TTDOOM$(EXT)
 
-# not too sophisticated dependency
 OBJS=				\
 		$(OBJDIR)/atari_c2p.o		\
 		$(OBJDIR)/atari_checkcpu.o	\
@@ -228,8 +227,8 @@ $(OBJDIR)/atari_c2p.tt.o $(OBJDIR)/p_sight.tt.o $(OBJDIR)/atari_align.tt.o $(OBJ
 
 ifeq ($(PGO),use)
 ifneq ($(PROFILE),)
-# gcc looks for an object's profile beside it
-$(OBJSTT): | pgoprofile
+# gcc looks for an object's profile beside it. A new profile makes them again.
+$(OBJSTT): $(wildcard $(PROFILE)/*.gcda) | pgoprofile
 .PHONY: pgoprofile
 pgoprofile: | $(OBJDIR)
 	cp $(PROFILE)/*.gcda $(OBJDIR)/
@@ -300,8 +299,8 @@ $(DISTDIR)/$(TARGETTT):	$(OBJSTT) $(ALIGN_STUB) $(ALIGN_SPECS) | $(DISTDIR)
 	@$(call ALIGN_FRONT_CHECK,$@)
 	@$(call FPU_CHECK,$(OBJDIR)/TTDOOM.map)
 
-$(ALIGN_STUB):	atari_align.c | $(OBJDIR)
-	$(CC) $(CPPFLAGS) $(CFLAGSTT) -DATARI_ALIGN_STUB -c $< -o $@
+$(ALIGN_STUB):	atari_align.c Makefile | $(OBJDIR)
+	$(CC) $(CPPFLAGS) $(CFLAGSTT) $(DEPFLAGS) -DATARI_ALIGN_STUB -c $< -o $@
 
 $(ALIGN_SPECS):	| $(OBJDIR)
 	printf '%%rename startfile align_startfile\n\n*startfile:\n%s %%(align_startfile)\n\n' '$(ALIGN_STUB)' > $@
@@ -309,11 +308,17 @@ $(ALIGN_SPECS):	| $(OBJDIR)
 # The start-up logo runs once: with -Os it is less than half the size
 $(OBJDIR)/nr_logo.o $(OBJDIR)/nr_logo.tt.o: CFLAGS+=-Os
 
-$(OBJDIR)/%.tt.o:	%.c | $(OBJDIR)
-	$(CC) $(CPPFLAGS) $(CFLAGSTT) -c $< -o $@
+# An object is made again when its source, a header it includes or this file
+# changes: gcc writes the headers to a .d file beside it
+DEPFLAGS = -MMD -MP
 
-$(OBJDIR)/%.o:	%.c | $(OBJDIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+$(OBJDIR)/%.tt.o:	%.c Makefile | $(OBJDIR)
+	$(CC) $(CPPFLAGS) $(CFLAGSTT) $(DEPFLAGS) -c $< -o $@
+
+$(OBJDIR)/%.o:	%.c Makefile | $(OBJDIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEPFLAGS) -c $< -o $@
+
+-include $(wildcard $(OBJDIR)/*.d)
 
 # Assembly listings on demand, e.g. stcmd make build/r_draw.tt.s
 $(OBJDIR)/%.tt.s: %.c | $(OBJDIR)
