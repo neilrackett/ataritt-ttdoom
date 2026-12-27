@@ -103,6 +103,10 @@ static int W_FileLength (int handle)
 // GLOBALS
 //
 
+// A lump's handle when its file is held in memory (W_HoldFiles): its position
+// is then its address
+#define HELD_HANDLE	-2
+
 // Location of each lump on disk.
 lumpinfo_t*		lumpinfo;		
 int			numlumps;
@@ -320,6 +324,107 @@ void W_Reload (void)
 
 
 
+// Lumps by their names, for W_CheckNumForName: the last lump first, as a
+// later file's lump comes before an earlier one's
+#define LUMPHASH	256
+
+static short		lumphash[LUMPHASH];	// -1 for none
+static short*		lumphashnext;
+
+static int W_NameHash (const int* name)
+{
+    unsigned	h = name[0] ^ (name[1] << 3);
+
+    h += h >> 16;
+    h ^= h >> 5;
+    return (h ^ (h >> 8)) & (LUMPHASH-1);
+}
+
+static void W_InitHash (void)
+{
+    int		h;
+    int		i;
+
+    lumphashnext = malloc (numlumps * sizeof(*lumphashnext));
+    if (!lumphashnext)
+	I_Error ("Couldn't allocate lumphashnext");
+    memset (lumphash, -1, sizeof(lumphash));
+    for (i=0 ; i<numlumps ; i++)
+    {
+	h = W_NameHash ((const int *)lumpinfo[i].name);
+	lumphashnext[i] = lumphash[h];
+	lumphash[h] = i;
+    }
+}
+
+
+//
+// W_FilesLength
+// The files' length together, for I_ZoneBase to leave room for them:
+//  0 with a file to reload, which is read again each time.
+//
+int W_FilesLength (char** filenames)
+{
+    int		length = 0;
+    int		handle;
+
+    for ( ; *filenames ; filenames++)
+    {
+	if (**filenames == '~')
+	    return 0;
+	if ( (handle = open (*filenames,O_RDONLY | O_BINARY)) == -1)
+	    continue;
+	length += filelength (handle);
+	close (handle);
+    }
+    return length;
+}
+
+
+//
+// W_HoldFiles
+// Reads each file into memory whole, where there is room for all of them
+//  beside the zone (I_AllocWad): its lumps then come from there. A lump from
+//  a hard disk costs a seek and a read, about 22 ms on a TT with ACSI2STM,
+//  and Doom reads 860 of them to its first level with the shareware WAD
+//  (1,340 with the registered one), and more in play as things come into
+//  view.
+//
+static void W_HoldFiles (void)
+{
+    int		first;
+    int		end;
+    int		i;
+    int		handle;
+    int		length;
+    byte*	image;
+
+    for (first = 0 ; first < numlumps ; first = end)
+    {
+	handle = lumpinfo[first].handle;
+	length = filelength (handle);
+	image = I_AllocWad (length);
+	for (end = first ; end < numlumps && lumpinfo[end].handle == handle ; end++)
+	{
+	    // a lump that isn't all in the file: W_ReadLump's error, not this
+	    if (lumpinfo[end].size
+		&& (unsigned)lumpinfo[end].position + lumpinfo[end].size > length)
+		image = NULL;
+	}
+	if (!image || read (handle, image, length) != length)
+	    continue;
+	for (i = first ; i < end ; i++)
+	{
+	    lumpinfo[i].handle = HELD_HANDLE;
+	    lumpinfo[i].position += (int)image;
+	}
+	close (handle);
+	printf (" %d bytes held in memory\n", length);
+    }
+}
+
+
+
 //
 // W_InitMultipleFiles
 // Pass a null terminated list of files to use.
@@ -357,6 +462,10 @@ void W_InitMultipleFiles (char** filenames)
 	I_Error ("Couldn't allocate lumpcache");
 
     memset (lumpcache,0, size);
+    W_InitHash ();
+
+    if (!reloadname)
+	W_HoldFiles ();
 }
 
 
@@ -402,6 +511,7 @@ int W_CheckNumForName (char* name)
     
     int		v1;
     int		v2;
+    int		i;
     lumpinfo_t*	lump_p;
 
     // make the name into two integers for easy compares
@@ -417,15 +527,14 @@ int W_CheckNumForName (char* name)
     v2 = name8.x[1];
 
 
-    // scan backwards so patch lump files take precedence
-    lump_p = lumpinfo + numlumps;
-
-    while (lump_p-- != lumpinfo)
+    // the last first, so patch lump files take precedence
+    for (i=lumphash[W_NameHash (name8.x)] ; i>=0 ; i=lumphashnext[i])
     {
+	lump_p = &lumpinfo[i];
 	if ( *(int *)lump_p->name == v1
 	     && *(int *)&lump_p->name[4] == v2)
 	{
-	    return lump_p - lumpinfo;
+	    return i;
 	}
     }
 
@@ -486,6 +595,12 @@ W_ReadLump
 
     l = lumpinfo+lump;
 	
+    if (l->handle == HELD_HANDLE)
+    {
+	memcpy (dest, (void *)l->position, l->size);
+	return;
+    }
+
     // ??? I_BeginRead ();
 	
     if (l->handle == -1)

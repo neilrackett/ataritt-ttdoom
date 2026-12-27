@@ -137,9 +137,9 @@ static __attribute__((unused)) short to_8_0Q6(short n)
 // with the row step taken mod 128, so the low word never carries into the
 // fraction. Low detail draws each texel to two pixels with one word store,
 // from the word colormaps, and potato detail to four with a long store,
-// from the long colormaps.
+// from the long colormaps. A long column (wrap 0) is without the mask.
 static inline __attribute__((always_inline)) void
-R_DrawColumnRec (const colrec_t* c, const int shift)
+R_DrawColumnRec (const colrec_t* c, const int shift, const int wrap)
 {
     unsigned	pos = c->pos;
     // The CCR to start with, and then each texel: below 32, so its high
@@ -154,7 +154,9 @@ R_DrawColumnRec (const colrec_t* c, const int shift)
 	"0:					\n\t"
 	"move.b	(%[src],%[pos].w),%[texel]	\n\t"
 	"addx.l	%[step],%[pos]			\n\t"
+	".if %c[wrap]				\n\t"
 	"and.w	%[mask],%[pos]			\n\t"
+	".endif					\n\t"
 	".if %c[shift] == 2			\n\t"
 	"move.l	(%[cmap],%[texel].w*4),(%[dest])	\n\t"
 	".elseif %c[shift] == 1			\n\t"
@@ -165,7 +167,9 @@ R_DrawColumnRec (const colrec_t* c, const int shift)
 	"1:					\n\t"
 	"move.b	(%[src],%[pos].w),%[texel]	\n\t"
 	"addx.l	%[step],%[pos]			\n\t"
+	".if %c[wrap]				\n\t"
 	"and.w	%[mask],%[pos]			\n\t"
+	".endif					\n\t"
 	".if %c[shift] == 2			\n\t"
 	"move.l	(%[cmap],%[texel].w*4),%c[width](%[dest])	\n\t"
 	".elseif %c[shift] == 1			\n\t"
@@ -179,7 +183,7 @@ R_DrawColumnRec (const colrec_t* c, const int shift)
 	  [pairs] "+d" (pairs)
 	: [src] "a" (c->source), [cmap] "a" (c->cmap),
 	  [step] "d" (c->step), [mask] "d" (127),
-	  [width] "i" (SCREENWIDTH), [shift] "i" (shift)
+	  [width] "i" (SCREENWIDTH), [shift] "i" (shift), [wrap] "i" (wrap)
 	: "cc", "memory");
 }
 
@@ -190,26 +194,44 @@ static inline __attribute__((always_inline)) void R_DrawColumnAt (const int shif
     if (dc_yh < dc_yl)
 	return;
     R_SetupColumn (&c, dc_x, dc_yl, dc_yh, dc_source, dc_colormap,
-		   dc_iscale, dc_texturemid, shift);
-    R_DrawColumnRec (&c, shift);
+		   dc_iscale, dc_texturemid, shift, 1);
+    R_DrawColumnRec (&c, shift, 1);
 }
 
 void R_DrawColumns (const colrec_t* c, const colrec_t* end)
 {
     for ( ; c < end; c++)
-	R_DrawColumnRec (c, 0);
+	R_DrawColumnRec (c, 0, 1);
 }
 
 void R_DrawColumnsLow (const colrec_t* c, const colrec_t* end)
 {
     for ( ; c < end; c++)
-	R_DrawColumnRec (c, 1);
+	R_DrawColumnRec (c, 1, 1);
 }
 
 void R_DrawColumnsPotato (const colrec_t* c, const colrec_t* end)
 {
     for ( ; c < end; c++)
-	R_DrawColumnRec (c, 2);
+	R_DrawColumnRec (c, 2, 1);
+}
+
+void R_DrawLongColumns (const colrec_t* c, const colrec_t* end)
+{
+    for ( ; c < end; c++)
+	R_DrawColumnRec (c, 0, 0);
+}
+
+void R_DrawLongColumnsLow (const colrec_t* c, const colrec_t* end)
+{
+    for ( ; c < end; c++)
+	R_DrawColumnRec (c, 1, 0);
+}
+
+void R_DrawLongColumnsPotato (const colrec_t* c, const colrec_t* end)
+{
+    for ( ; c < end; c++)
+	R_DrawColumnRec (c, 2, 0);
 }
 #else
 // The column loop for R_DrawColumn, R_DrawColumnLow and R_DrawColumnPotato:

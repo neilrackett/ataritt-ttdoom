@@ -25,6 +25,7 @@ Welcome to TTDOOM: full screen, full colour DOOM on the Atari TT or Falcon, with
 
 - 320x240 in 256 colours
 - Zoomed mode for higher performance (activate by reducing window size using = key or menu)
+- Puts extra memory to work: with 8MB or more of TT-RAM (16MB for the full game's `DOOM.WAD`), or 14MB in a Falcon, the whole game is kept in memory, so there's no waiting for the disk between levels or as you play, and walls are drawn faster
 - DMA sound effects
 - YM-2149 music, or [MD/SideBlaster](https://neilrackett.com/atarist/md-sideblaster)'s OPL playing it as DOS Doom did on an AdLib or Sound Blaster, if your SidecarTridge Multi-device runs it
 - The TT's internal speaker is switched off while you play (back on when you quit), so sound comes from the audio outputs only
@@ -106,7 +107,7 @@ stcmd make
 This project also includes some of my abandoned STDOOM experiments, with various optimisations to nudge it closer to being playable on an ST, including:
 
 - Runs in the best screen mode your machine and monitor have, whatever the desktop is in: 16 colours on an ST, STE or Mega STE, 256 on a TT or Falcon, and black and white on a monochrome monitor (but not a TT's)
-- Uses TT-RAM or Alt-RAM if you have any
+- Uses TT-RAM or Alt-RAM if you have any, and keeps the whole game in memory if there's room for it
 - Auto switch to 16MHz+cache on Atari Mega STE
 - Support for SFP-004 memory mapped FPU if you've installed a 68881 or 68882 FPU
 - Fixed low detail graphics mode, and the same F5 detail levels as TTDOOM (potato detail with flat floors and sky draws a frame in two thirds of low detail's time)

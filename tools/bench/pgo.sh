@@ -1,17 +1,19 @@
 #!/bin/bash
-# pgo.sh LABEL [DEMO:MODE ...]
-# pgo.sh --dist [DEMO:MODE ...]
+# pgo.sh LABEL [DEMO:MODE[:TTRAM] ...]
+# pgo.sh --dist [DEMO:MODE[:TTRAM] ...]
 #
 # TTDOOM built with gcc 13 and profile-guided optimisation:
 #  1. builds it with PGO=gen: a TTDOOM that takes its arguments from
 #     ARGS.TXT and writes its profile to PGO.DAT when a timedemo ends
 #     (src/pgo.c, through the hooks in src/pgo.h);
-#  2. runs that on the training timedemos, DEMO:MODE as run.sh takes them
-#     (default demo1:low demo1:high demo2:low demo2:high, and F5's faster
-#     levels, whose code would otherwise be compiled as never run:
-#     demo1:level3 (potato), demo2:level4 (potato, plain floors),
-#     demo1:level5 (flat floors and sky); demo3 stays unseen, to check the
-#     profile isn't just fitted to its demos), six at a time;
+#  2. runs that on the training timedemos, DEMO:MODE as run.sh takes them:
+#     by default demo1 and demo2 in low and high detail; F5's faster levels,
+#     whose code would otherwise be compiled as never run: demo1:level3
+#     (potato), demo2:level4 (potato, plain floors) and demo1:level5 (flat
+#     floors and sky); and demo2:low and demo1:high with 4 MB of TT-RAM
+#     (TTRAM, run.sh), where walls are drawn without strips. demo3 stays
+#     unseen, to check the profile isn't just fitted to its demos. At most
+#     six at a time (JOBS for fewer);
 #  3. merges their profiles into .gcda files beside the objects
 #     (gcov-tool merge-stream, in the toolkit image) and writes in the
 #     whole-program summary the stream leaves out (gcdasum.py);
@@ -33,7 +35,7 @@
 # (STCMD_IMAGE_TAG picks another).
 set -eo pipefail
 LABEL=$1; shift
-RUNS=${*:-demo1:low demo1:high demo2:low demo2:high demo1:level3 demo2:level4 demo1:level5}
+RUNS=${*:-demo1:low demo1:high demo2:low demo2:high demo1:level3 demo2:level4 demo1:level5 demo2:low:4 demo1:high:4}
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 BENCH=${BENCH:-$REPO/tmp/bench}
@@ -68,8 +70,9 @@ fi
 # 2. Training runs, in parallel (at most six at a time, as fuzz.sh): each
 # writes its drive's PGO.DAT
 for r in $RUNS; do
-  while [ "$(jobs -rp | wc -l)" -ge 6 ]; do sleep 1; done
-  DEMO=${r%%:*} TAG=pgo "$HERE/run.sh" "$GEN" "${r#*:}" > /dev/null &
+  while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-6}" ]; do sleep 1; done
+  IFS=: read -r d m t <<< "$r"
+  DEMO=$d TTRAM=${t:-16} TAG=pgo${t:-} "$HERE/run.sh" "$GEN" "$m" > /dev/null &
 done
 wait
 
@@ -78,7 +81,8 @@ wait
 cd "$T"
 n=0
 for r in $RUNS; do
-  d=$BENCH/runs/tt_${GEN}_${r#*:}_${r%%:*}_pgo/hd/PGO.DAT
+  IFS=: read -r d m t <<< "$r"
+  d=$BENCH/runs/tt_${GEN}_${m}_${d}_pgo${t:-}/hd/PGO.DAT
   [ -s "$d" ] || { echo "no profile from $r ($d)" >&2; exit 1; }
   cp "$d" "build/$V/pgo$n.dat"
   stcmd m68k-atari-mintelf-gcov-tool merge-stream "build/$V/pgo$n.dat"

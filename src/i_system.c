@@ -41,6 +41,8 @@ rcsid[] = "$Id: m_bbox.c,v 1.1 1997/02/03 22:45:10 b1 Exp $";
 
 #include "d_net.h"
 #include "g_game.h"
+#include "d_main.h"
+#include "w_wad.h"
 
 #ifdef __GNUG__
 #pragma implementation "i_system.h"
@@ -129,6 +131,8 @@ static int super_enabled = 0;
 
 
 
+// The zone on a machine with 4 MB: about what one level and what it draws
+// take. With more free, I_ZoneBase makes the zone bigger.
 int	ram_used = 39*1024*1025/16;
 
 
@@ -161,29 +165,63 @@ int  I_GetHeapSize (void)
 // of 1664K and fail in one of 1536K.
 #define ZONE_MIN	(1536*1024L)
 
+// With the WAD files held in memory (W_HoldFiles) a smaller zone does: a lump
+// purged from it and needed again is copied, not read
+#define ZONE_HELD	(ram_used - 256*1024L)
+// Room for more than a level and what it draws: I_ZoneIsBig
+#define ZONE_BIG	(4*1024*1024L)
+// The most the zone can use, besides the WAD files' lumps
+#define ZONE_MAX	(8*1024*1024L)
+
 static void *I_AllocAligned (long length);
+
+// The WAD files fit in memory beside the zone (I_AllocWad)
+static boolean	holdwads;
+
+// (I_ZoneIsBig)
+static boolean	zoneisbig;
+
+boolean I_ZoneIsBig (void)
+{
+    return zoneisbig;
+}
 
 byte* I_ZoneBase (int*	size)
 {
-    *size = ram_used;
-    // The display pages first, in ST-RAM: on a 4 MB machine the zone would
-    // otherwise leave no room for them. Then the zone takes what is free, up
-    // to ram_used, less ZONE_SPARE. With TT-RAM it is all of ram_used there.
-    atari_vmode_reserve();
-    {
-	long	st = Mxalloc(-1, 0);
-	long	alt = Mxalloc(-1, 1);
-	long	avail;
+    long	st, alt, avail;
 
-	// GEMDOS before a TT's has no Mxalloc (EINVFN), and one kind of RAM
-	if (st < 0)
-	    st = Malloc(-1);
-	avail = (alt > st ? alt : st) - ZONE_SPARE;
-	if (avail < ZONE_MIN)
-	    I_Error("Not enough memory available");
-	if (avail < *size)
-	    *size = avail;
+    // The display pages first, in ST-RAM: on a 4 MB machine the zone would
+    // otherwise leave no room for them
+    atari_vmode_reserve();
+
+    st = Mxalloc(-1, 0);
+    alt = Mxalloc(-1, 1);
+    // GEMDOS before a TT's has no Mxalloc (EINVFN), and one kind of RAM
+    if (st < 0)
+	st = Malloc(-1);
+
+    // The zone takes what is free in the kind of RAM that has most, less
+    // ZONE_SPARE. With more than ram_used, the WAD files come first, if they
+    // fit beside the zone (W_HoldFiles); if they don't, the bigger zone
+    // keeps their lumps from being purged and read again.
+    avail = (alt > st ? alt : st) - ZONE_SPARE;
+    if (avail < ZONE_MIN)
+	I_Error("Not enough memory available");
+    if (avail > ram_used)
+    {
+	long	wads = W_FilesLength (wadfiles);
+	long	most = ZONE_MAX;
+
+	holdwads = wads && avail - wads >= ZONE_HELD;
+	if (holdwads)
+	    avail -= wads;
+	else
+	    most += wads;
+	if (avail > most)
+	    avail = most;
     }
+    zoneisbig = holdwads || avail >= ZONE_BIG;
+    *size = avail;
     unsigned long memavail = Malloc(-1);
     printf("Memory available: %ld\n", memavail);
     printf("Trying to allocate %d bytes\n", *size);
@@ -309,6 +347,12 @@ static void *I_AllocAligned (long length)
     unsigned long mem = (unsigned long) malloc (length + 15);
 
     return mem ? (void *) ((mem + 15) & ~15UL) : NULL;
+}
+
+// Memory for a WAD file to be held in: NULL if I_ZoneBase left no room
+byte*	I_AllocWad(int length)
+{
+    return holdwads ? (byte *)I_AllocAligned (length) : NULL;
 }
 
 byte*	I_AllocLow(int length)

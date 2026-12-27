@@ -271,6 +271,17 @@ static short view_angle_to_x(angle_t angle) {
 #endif
 }
 
+// A vertex's angle from the view point, worked out once a frame
+static inline angle_t R_VertexAngle (vertex_t* v)
+{
+    if (v->angleframe != framecount)
+    {
+	v->angleframe = framecount;
+	v->angle = R_PointToAngle (v->x, v->y);
+    }
+    return v->angle;
+}
+
 //
 // R_AddLine
 // Clips the given segment
@@ -310,8 +321,8 @@ void R_AddLine (seg_t*	line)
             return;
         }
     }
-    angle1 = R_PointToAngle (line->v1->x, line->v1->y);
-    angle2 = R_PointToAngle (line->v2->x, line->v2->y);
+    angle1 = R_VertexAngle (line->v1);
+    angle2 = R_VertexAngle (line->v2);
     
     // Clip to view edges.
     // OPTIMIZE: make constant out of 2*clipangle (FIELDOFVIEW).

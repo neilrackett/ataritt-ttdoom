@@ -72,6 +72,12 @@ typedef struct
 {
     fixed_t	x;
     fixed_t	y;
+
+    // The angle to it from the view point, and the frame (framecount) it was
+    // worked out in: over half of the segs' ends come up again in a frame,
+    // in the next seg or the next subsector (R_VertexAngle)
+    unsigned	angle;
+    int		angleframe;
     
 } vertex_t;
 

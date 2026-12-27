@@ -57,6 +57,7 @@ atarist-toolkit-docker via `stcmd`.
   linker's default). Only the display pages (`atari_vmode.c`) and the DMA
   sound buffers (`i_sound.c`) ask for ST-RAM, through `Mxalloc`, which
   GEMDOS before 0.19 hasn't got: those machines have nothing but ST-RAM.
+  With more than 4 MB free they use it: see "More memory" below.
 - **Start-up logo:** all of the loading is under the animated nr_ logo
   (`nr_logo.c`, `.h`: the same two files in all of Neil's games, so never
   changed here), at least three seconds of it, in the game's own mode, set
@@ -246,10 +247,12 @@ the YM player (`atari_ym.c`) plays, as before.
 
 ## TTDOOM (TT / Falcon) — notes
 
-- **Target:** a TT030 with 2 MB ST-RAM and 4 MB TT-RAM. Program (~850K),
-  `screens[0..3]` and the 2.44 MB zone all land in TT-RAM there (the
-  start-up line says `Fast RAM allocated`); ST-RAM holds the display pages
-  and the DMA sound buffers. TTDOOM also runs on a Falcon and a 4 MB TT.
+- **Target:** a TT030 with 2 MB ST-RAM and 16 MB TT-RAM (Neil's, which had
+  4 MB until December 2026: the figures from before then are for that).
+  Program (~850K), `screens[0..3]`, the zone and the WAD all land in TT-RAM
+  there (the start-up line says `Fast RAM allocated`); ST-RAM holds the
+  display pages and the DMA sound buffers. TTDOOM also runs on a Falcon and
+  a 4 MB TT.
 - **Exactness:** the renderer may differ from id's by sub-texel amounts (a
   visual check: `tools/bench/shots.py`); never fewer pixels or features.
   Game logic must stay exact: demos 1-3 must give the same BENCH STATE hash
@@ -268,8 +271,8 @@ the YM player (`atari_ym.c`) plays, as before.
   C2P's palette grid diagnostic is drawn only with `-devparm`.
 - **Memory (4 MB):** `I_ZoneBase` (both programs) reserves the ST-RAM display
   pages first (`atari_vmode_reserve`) and then caps the zone at what is free
-  less `ZONE_SPARE` (128K for the WAD directory and stdio); with TT-RAM or
-  plenty of RAM it is the full 2.5 MB. Under `ZONE_MIN` (1536K, where the
+  less `ZONE_SPARE` (128K for the WAD directory and stdio); with more than
+  2.5 MB free see "More memory". Under `ZONE_MIN` (1536K, where the
   first level no longer loads; demo1 and demo3 play in 1664K) it says there
   isn't enough memory. STDOOM's zone is the full 2.5 MB on a 4 MB ST, STE or
   Mega STE and 2.33 MB on a 4 MB TT. A zone of ~2.1 MB runs the shareware
@@ -378,8 +381,10 @@ the YM player (`atari_ym.c`) plays, as before.
   `R_MapStagedSpans` sets up and draws a visplane's. Each of those loops
   mostly fits the 68030's 256-byte instruction cache, where the seg loop,
   `R_GetColumn` chain and drawer in turn missed a third of the time.
-  Sprites, sky and masked segs still draw a column at a time
-  (`R_DrawColumn` = set-up + draw of one record).
+  Sprites are batched the same way; the sky and masked segs still draw a
+  column at a time (`R_DrawColumn` = set-up + draw of one record). In a big
+  zone walls are drawn from strips instead (`R_DrawStripTiersAt`): see
+  "More memory".
 - **Texture columns:** `R_GetColumn` is inline (`r_data.h`): a cached lump
   or composite is returned directly; `W_CacheLumpNum`/`Z_ChangeTag2` only
   on a miss. That was 3.4 ms a frame of call chains.
@@ -666,8 +671,10 @@ parallel runs apart). The patch
 (`benchpatch.py`) reads arguments from `ARGS.TXT` (Hatari can't pass them
 to an autostarted program), ends demos at tic 600 and adds the dumps and
 self-tests. The TT is the target: TOS 3.06, `--machine tt --mmu off
---monitor vga --memsize 2 --ttram 4 --addr24 off --cpu-exact on
---data-cache on`. Emulated time ignores host load, so `--fast-forward on`
+--monitor vga --memsize 2 --ttram 16 --addr24 off --cpu-exact on
+--data-cache on`. `TTRAM=4` gives it what Neil's had before, and what most
+do: the WAD read from disk and walls drawn without strips, so check a
+change to either with both. `WAD=DOOM.WAD` plays the registered game's. Emulated time ignores host load, so `--fast-forward on`
 and up to six parallel runs are fine.
 `CLOCK=16` runs the TT at 16 MHz (`--cpuclock 16`): Hatari counts the
 same cycles, so every time doubles, which comes close to a real TT
@@ -688,6 +695,11 @@ e.g. to stop and dump the registers and stack at a bus error.
   rows of the frames they show (C2P, 240 or 200 lines), and with the WAD
   writes each page as `PN.png`. Not for zoomed sizes (3-5), whose page is
   a magnified part of the frame.
+- **Frames, cheaply:** `-framehash` prints a hash of `screens[0]` for each
+  frame, and `framecmp.py LOG LOG` compares two runs' last frame of each
+  tic. With `-benchfuzz` that covers any level. One build at 4 MB and at 16
+  MB of TT-RAM draws walls the old way and from strips: the same frames,
+  but for the row above a short texture's top (see "More memory").
 - **Game logic:** demos 1-3, low or `nodraw`, must print the same BENCH
   STATE hash as the baseline (demo1 `81c05110`, demo2 `a689a893`, demo3
   `c3d20ea1` with DOOM1.WAD 1.9). `-benchtics N` ends a demo at tic N
@@ -844,8 +856,10 @@ sprites 4.5, game logic 6.3.
   `CACHE_CHECK` can't measure the loops (`p_sight.c` likewise, for
   `P_SightTrace`).
 - **PGO:** `tools/bench/pgo.sh` builds with `PGO=gen`, runs the training
-  timedemos (demo1 and demo2, low and high, and F5's levels 3, 4 and 5:
-  see "Detail levels"; demo3 stays unseen), merges
+  timedemos (demo1 and demo2, low and high, F5's levels 3, 4 and 5: see
+  "Detail levels", and two with 4 MB of TT-RAM, as code no run reaches is
+  compiled as cold: a TT with 4 MB ran 1-2% slower with a profile recorded
+  at 16 MB alone; demo3 stays unseen), merges
   the profiles and rebuilds with `PGO=use`: `pgo.sh LABEL` for a benchmark
   build (demos end at tic 600), `pgo.sh --dist` for this tree as it is,
   the demos played in full, into `dist/mintelf-lto-pgo/TTDOOM.TOS`. The
@@ -1043,6 +1057,76 @@ branch `prototype-half-height` (`VHALF`, `FLATS`):
   borderline. A sure 12.5 would need quarter-width columns (80 across)
   as well.
 
+### More memory (2026-12-27)
+
+What `I_ZoneBase` (both programs) does with the largest free block of either
+kind of RAM, less the 128K it leaves. Up to 2.5 MB it is the zone, as before.
+With more:
+
+- **The WAD files are held in memory** (`W_HoldFiles`) if they fit beside a
+  zone of at least 2.2 MB (`ZONE_HELD`): each is read whole at the start, and
+  a lump is copied from there. That takes 6.3 MB free for `DOOM1.WAD` and
+  13 MB for the registered `DOOM.WAD`. Doom read 824 lumps (1.8 MB) to E1M1's
+  first tic with the shareware WAD and 1,669 (6.6 MB) to E2M2's with the
+  registered one, and 29 to 98 more in 600 tics of a demo; at the 22 ms a
+  lump measured on Neil's TT ("On a real TT") that is 18 and 37 seconds of
+  seeking. Hatari's drive takes no time, so look at `BENCH LOADS` and `BENCH
+  READS`, not at the clock. A WAD to be reloaded (`~`) is never held.
+- **The zone grows,** to 8 MB (`ZONE_MAX`), plus the WAD files' length where
+  they aren't held, so that nothing drawn is purged and read again.
+- **Walls and the sky are drawn from strips** (68020+, `TEXTURESTRIPS` in
+  `r_data.h`) where the files are held or the zone is 4 MB or more
+  (`I_ZoneIsBig`). A strip is a texture's columns one after the other, 256
+  bytes each: the texture's 128 rows twice, from eight above its first. So a
+  column's address is one sum, where the lump, its offset, its cache pointer
+  and the composite's were a table each and a cache line each; and a wall no
+  more than 240 rows of texture high is drawn without wrapping its rows, an
+  instruction a pixel less (`R_DrawLongColumns`). `R_DrawStripTiersAt` fetches
+  and sets up a tier in 40 instructions, all in the instruction cache, where
+  it took 89. `R_PrecacheLevel` makes the strips of a level's walls. They are
+  PU_CACHE: one that is purged is made again when it is next drawn.
+
+The rest of that round helps with any memory:
+
+- A sprite's posts are long columns too, from the pad byte above the post. A
+  post's first row can round to one above it, which wrapped to row 127, some
+  100 bytes past the post: a stray pixel here and there, one of them red,
+  beside the pistol. It is the pad byte now, a copy of the post's first.
+- `R_SetupMaskedColumn` in assembler, 55 instructions a post for 97.
+- A vertex's angle is worked out once a frame (`R_VertexAngle`): over half
+  come up again. `R_MakePlaneSpans` skips the columns that are as the last.
+- Textures and lumps are found by a hash of the name. Loading a level, disk
+  aside, on a TT in Hatari: E1M1 370 -> 285 ms, E1M3 985 -> 645, E2M2 (the
+  registered WAD) 2,370 -> 1,190, the strips made in that time included.
+
+Hatari, TT, 600-tic timedemos, the release's build:
+
+|                                 | Before      | After       |        |
+| ------------------------------- | ----------- | ----------- | ------ |
+| 16 MB TT-RAM, low, demos 1-3    | 72.7 ms     | 68.5        | -5.8%  |
+| 16 MB, high, demos 1-3          | 108.3       | 100.8       | -6.9%  |
+| 4 MB, demo3 low                 | 78.0        | 76.3        | -2.2%  |
+| 4 MB, demo2 high                | 107.7       | 105.5       | -2.0%  |
+| Real play, demo3 low (16 MB)    | 5.04 fps    | 5.39        | +7%    |
+| Real play, demo3 high (16 MB)   | 3.31 fps    | 3.56        | +8%    |
+| STDOOM, STE, demo1, 100 tics    | 611 ms      | 600         | -1.7%  |
+| STDOOM, Mega STE, demo3         | 326 ms      | 323         | -1.1%  |
+
+- **Checked:** demo hashes, and the game state of 27 fuzzed runs of 1,500
+  tics (E1M1-E1M9, plain, `-respawn`, `-fast`), as before. Frames with strips
+  (16 MB) against without (4 MB): 10,372 of 10,376 the same, over E1M1-E1M9,
+  seven of episodes 2 and 3, sizes 10, 9 and 5 and every F5 level. The four
+  differ by a pixel each: the row above the top of a texture 16 rows high,
+  which is row 127 and past the end of its memory either way.
+- **A real TT's share is a guess:** the loops got shorter and stay in the
+  instruction cache, so expect the same few percent of a longer frame.
+- **Tried and left out:** flats kept already lit, per light level (nothing in
+  low detail, 2% in high, and less at a real TT's frame rate, where each is
+  used fewer times before its light changes); strips drawn by the old C loop
+  (nothing: it was gcc's set-up that cost, not the fetch alone); the span
+  set-up in asm; the C2P's merges from tables.
+- **Profile both ways** when anything here changes: see PGO.
+
 ### Possible follow-ups (TTDOOM)
 
 - **Time on a real Falcon.** A TT is timed above. A real Falcon refills its
@@ -1052,11 +1136,12 @@ branch `prototype-half-height` (`VHALF`, `FLATS`):
   way): masked walls as column records (flushing before an uncached
   column, as `R_DrawSegTiers` does); `R_SortVisSprites` as ADoom's
   insertion sort; `R_MakeSpans` with trip counts worked out up front
-  (ADoom); `R_PointToAngle` as octant selection plus one `SlopeDiv`; the
-  wall tiers' column fetch (`R_RenderSegLoop`, 4.5 ms, a table chain a
-  tier); `R_MapStagedSpans` in asm. Each is under 1 ms of a 91 ms frame
-  now: what is left of the frame is the C2P (22 ms), the drawers' inner
-  loops (25) and thirty-odd ms spread over a dozen functions.
+  (ADoom); `R_PointToAngle` as octant selection plus one `SlopeDiv`. (The
+  wall tiers' column fetch is done where there is memory for strips; the
+  span set-up in asm isn't worth it, its six multiplies being most of it.)
+  Each is under 1 ms of a 91 ms frame now: what is left of the frame is the
+  C2P (22 ms), the drawers' inner loops (25) and thirty-odd ms spread over a
+  dozen functions.
 - **ADoom's drawer loops: built, pixel-exact, and no faster under
   Hatari.** High-detail spans stored four pixels to a `move.l`
   (`R_DrawSpan_040`: packed by `move.w`/`move.b`/`swap`, which leave X

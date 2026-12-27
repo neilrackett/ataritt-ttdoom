@@ -149,6 +149,9 @@ int*			texturecompositesize;
 short**			texturecolumnlump;
 unsigned short**	texturecolumnofs;
 byte**			texturecomposite;
+#ifdef TEXTURESTRIPS
+texturestrip_t*		texturestrips;
+#endif
 
 // for global animation
 int*		flattranslation;
@@ -409,6 +412,44 @@ R_GetColumnSlow
 
 
 
+#ifdef TEXTURESTRIPS
+//
+// R_MakeStrip
+// The texture as a strip (r_data.h): of each column the 128 bytes from
+//  where R_GetColumn has it, which is what the drawers can reach (they
+//  mask the row to 7 bits), a short texture's wrap into the next included.
+//
+byte* R_MakeStrip (int tex)
+{
+    const int	width = texturewidthmask[tex] + 1;
+    byte*	block;
+    byte*	strip;
+    int		x;
+
+    block = Z_Malloc ((width << STRIPSHIFT) + 15, PU_STATIC, &texturestrips[tex].columns);
+    // each column on whole lines of the data cache
+    strip = (byte *)(((unsigned long)block + 15) & ~15ul);
+    for (x = 0 ; x < width ; x++)
+    {
+	const byte*	column = R_GetColumnSlow (tex, x);
+	byte*		dest = strip + (x << STRIPSHIFT);
+
+	memcpy (dest, column + 128 - STRIPTOP, STRIPTOP);
+	memcpy (dest + STRIPTOP, column, 128);
+	memcpy (dest + STRIPTOP + 128, column, 128 - STRIPTOP);
+    }
+    texturestrips[tex].columns = strip;
+    texturestrips[tex].mask = (width - 1) << STRIPSHIFT;
+    Z_ChangeTag (block, PU_CACHE);
+    return strip;
+}
+#endif
+
+
+
+
+static void R_InitTextureHash (void);
+
 //
 // R_InitTextures
 // Initializes the texture list
@@ -492,6 +533,13 @@ void R_InitTextures (void)
     texturecompositesize = Z_Malloc (numtextures*4, PU_STATIC, 0);
     texturewidthmask = Z_Malloc (numtextures*4, PU_STATIC, 0);
     textureheight = Z_Malloc (numtextures*4, PU_STATIC, 0);
+#ifdef TEXTURESTRIPS
+    if (I_ZoneIsBig ())
+    {
+	texturestrips = Z_Malloc (numtextures*sizeof(*texturestrips), PU_STATIC, 0);
+	memset (texturestrips, 0, numtextures*sizeof(*texturestrips));
+    }
+#endif
 
     totalwidth = 0;
     
@@ -553,6 +601,9 @@ void R_InitTextures (void)
 	}		
 	texturecolumnlump[i] = Z_Malloc (texture->width*2, PU_STATIC,0);
 	texturecolumnofs[i] = Z_Malloc (texture->width*2, PU_STATIC,0);
+	// (a column without a patch stays the composite's first)
+	memset (texturecolumnlump[i], 0, texture->width*2);
+	memset (texturecolumnofs[i], 0, texture->width*2);
 
 	j = 1;
 	while (j*2 <= texture->width)
@@ -568,6 +619,8 @@ void R_InitTextures (void)
     if (maptex2)
 	Z_Free (maptex2);
     
+    R_InitTextureHash ();
+
     // Precalculate whatever possible.	
     for (i=0 ; i<numtextures ; i++)
 	R_GenerateLookup (i);
@@ -790,6 +843,40 @@ int R_FlatNumForName (char* name)
 // Check whether texture is available.
 // Filter out NoTexture indicator.
 //
+// By a hash of the name, in either case: a level looks up three names a
+//  side, a thousand or more, and comparing each with every texture's took a
+//  second of its load on a TT and more on an ST.
+#define TEXTUREHASH	128
+
+static short		texturehash[TEXTUREHASH];	// the first, -1 for none
+static short*		texturehashnext;
+
+static int R_TextureHash (const char* name)
+{
+    unsigned	h = 0;
+    int		i;
+
+    for (i=0 ; i<8 && name[i] ; i++)
+	h += h + (name[i] & 0xdf);
+    return h & (TEXTUREHASH-1);
+}
+
+static void R_InitTextureHash (void)
+{
+    int		h;
+    int		i;
+
+    texturehashnext = Z_Malloc (numtextures*2, PU_STATIC, 0);
+    memset (texturehash, -1, sizeof(texturehash));
+    // the last first, as of two of a name the first is found
+    for (i=numtextures-1 ; i>=0 ; i--)
+    {
+	h = R_TextureHash (textures[i]->name);
+	texturehashnext[i] = texturehash[h];
+	texturehash[h] = i;
+    }
+}
+
 int	R_CheckTextureNumForName (char *name)
 {
     int		i;
@@ -798,7 +885,7 @@ int	R_CheckTextureNumForName (char *name)
     if (name[0] == '-')		
 	return 0;
 		
-    for (i=0 ; i<numtextures ; i++)
+    for (i=texturehash[R_TextureHash (name)] ; i>=0 ; i=texturehashnext[i])
 	if (!strncasecmp (textures[i]->name, name, 8) )
 	    return i;
 		
@@ -892,6 +979,22 @@ void R_PrecacheLevel (void)
 	texturepresent[sides[i].midtexture] = 1;
 	texturepresent[sides[i].bottomtexture] = 1;
     }
+#ifdef TEXTURESTRIPS
+    // Those a wall is drawn with, from their strips: all but the middle ones
+    // of two sided lines
+    if (texturestrips)
+    {
+	for (i=0 ; i<numsides ; i++)
+	{
+	    texturepresent[sides[i].toptexture] = 2;
+	    texturepresent[sides[i].bottomtexture] = 2;
+	}
+	for (i=0 ; i<numlines ; i++)
+	    if (lines[i].sidenum[1] == -1)
+		texturepresent[sides[lines[i].sidenum[0]].midtexture] = 2;
+	texturepresent[0] = 0;		// no texture
+    }
+#endif
 
     // Sky texture is always present.
     // Note that F_SKY1 is the name used to
@@ -915,6 +1018,10 @@ void R_PrecacheLevel (void)
 	    texturememory += lumpinfo[lump].size;
 	    W_CacheLumpNum(lump , PU_CACHE);
 	}
+#ifdef TEXTURESTRIPS
+	if (texturepresent[i] == 2 && !texturestrips[i].columns)
+	    R_MakeStrip (i);
+#endif
     }
     
     // Precache sprites.

@@ -66,6 +66,7 @@ extern	void**		lumpcache;
 extern	lumpinfo_t*	lumpinfo;
 extern	int		numlumps;
 
+int	W_FilesLength (char** filenames);
 void    W_InitMultipleFiles (char** filenames);
 void    W_Reload (void);
 

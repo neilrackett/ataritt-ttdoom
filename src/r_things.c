@@ -399,53 +399,105 @@ void R_DrawMaskedColumn (column_t* column)
 // together with R_DrawColumns as walls do theirs. A post through colfunc
 // went through the dc_ globals to R_DrawColumn, which set up one record
 // and drew it: the same R_SetupColumn on the same values, so the same
-// pixels.
+// pixels. But for a post's first, which rounding can put a row above it:
+// id's loop wrapped that to row 127, some 100 bytes past the post and often
+// past the lump. Here (long columns, counted from the pad byte above the
+// post, so that no row is negative) it is the pad, a copy of row 0.
 #define MAXMASKEDCOLS	256
 #define MAXCOLUMNPOSTS	128	// a column has fewer posts than this
 static colrec_t		maskedcols[MAXMASKEDCOLS];
 
 // R_DrawMaskedColumn's loop for view column x: its posts set up from c on.
-// Returns the end of them.
+// Returns the end of them. In assembler, as the wall tiers' loop
+// (R_DrawStripTiersAt), and the record's sums are the same: 55 instructions a
+// post where gcc took 97.
 static inline __attribute__((always_inline)) colrec_t*
 R_SetupMaskedColumn
 ( colrec_t*		c,
   const column_t*	column,
   int			x,
-  const lighttable_t*	colormap,
+  const void*		colormap,	// R_SHIFTCOLORMAP
   fixed_t		iscale,
-  fixed_t		basetexturemid,
+  fixed_t		texturemid,	// a row down: see above
   fixed_t		scale,
-  fixed_t		topscreen0,
-  int			floorclip,
-  int			ceilingclip,
+  fixed_t		topscreen,
+  short			floorclip,
+  short			ceilingclip,
   const int		shift )
 {
-    int		topscreen;
-    int 	bottomscreen;
-    int		yl;
-    int		yh;
+    const byte*	dest = (const byte *)(long)columnofs[x << shift];
+    // the first and the last row it can have
+    short	first = ceilingclip + 1;
+    short	last = floorclip - 1;
 
-    for ( ; column->topdelta != 0xff ; ) 
-    {
-	// calculate unclipped screen coordinates
-	//  for post
-	topscreen = topscreen0 + FixedMulShort(scale, column->topdelta);
-	bottomscreen = topscreen + FixedMulShort(scale, column->length);
-
-	yl = (topscreen+FRACUNIT-1)>>FRACBITS;
-	yh = (bottomscreen-1)>>FRACBITS;
-		
-	if (yh >= floorclip)
-	    yh = floorclip-1;
-	if (yl <= ceilingclip)
-	    yl = ceilingclip+1;
-
-	if (yl <= yh)
-	    R_SetupColumn (c++, x, yl, yh, (const byte *)column + 3,
-			   colormap, iscale,
-			   basetexturemid - (column->topdelta<<FRACBITS), shift);
-	column = (const column_t *)(  (const byte *)column + column->length + 4);
-    }
+    asm volatile (
+	"bra.w	5f				\n\t"
+	"1:					\n\t"
+	"moveq	#0,%%d1				\n\t"
+	"move.b	(1,%[col]),%%d1			\n\t" // length
+	"move.l	%%d0,%%d2			\n\t" // topdelta
+	"muls.l	%[scale],%%d2			\n\t"
+	"add.l	%[top],%%d2			\n\t" // the post's top
+	"move.l	%%d1,%%d3			\n\t"
+	"muls.l	%[scale],%%d3			\n\t"
+	"add.l	%%d2,%%d3			\n\t"
+	"subq.l	#1,%%d3				\n\t"
+	"swap	%%d3				\n\t" // yh
+	"add.l	#0xffff,%%d2			\n\t"
+	"swap	%%d2				\n\t" // yl
+	"cmp.w	%[last],%%d3			\n\t"
+	"ble.s	2f				\n\t"
+	"move.w	%[last],%%d3			\n\t"
+	"2:					\n\t"
+	"cmp.w	%[first],%%d2			\n\t"
+	"bge.s	3f				\n\t"
+	"move.w	%[first],%%d2			\n\t"
+	"3:					\n\t"
+	"sub.w	%%d2,%%d3			\n\t"
+	"blt.s	4f				\n\t"
+	"addq.w	#1,%%d3				\n\t" // the count
+	"move.l	%[dest],%%d7			\n\t"
+	"add.l	(%[rows],%%d2.w*4),%%d7		\n\t"
+	"btst	#0,%%d3				\n\t"
+	"beq.s	6f				\n\t"
+	"sub.l	#%c[width],%%d7			\n\t" // odd: a line above
+	"6:					\n\t"
+	"move.l	%%d7,(%[c])+			\n\t" // dest
+	"move.l	%[col],%%d7			\n\t"
+	"addq.l	#2,%%d7				\n\t"
+	"move.l	%%d7,(%[c])+			\n\t" // source: the pad byte
+	"move.l	%[cmap],(%[c])+			\n\t"
+	"sub.w	%[centery],%%d2			\n\t"
+	"ext.l	%%d2				\n\t"
+	"muls.l	%[iscale],%%d2			\n\t"
+	"swap	%%d0				\n\t"
+	"clr.w	%%d0				\n\t"
+	"sub.l	%%d0,%%d2			\n\t"
+	"add.l	%[mid],%%d2			\n\t" // frac
+	"move.l	%[iscale],%%d7			\n\t"
+	"add.w	%%d7,%%d2			\n\t" // X: the first step's carry
+	"swap	%%d2				\n\t"
+	"swap	%%d7				\n\t"
+	"move.l	%%d2,(%[c])+			\n\t" // pos
+	"move.l	%%d7,(%[c])+			\n\t" // step
+	"btst	#0,%%d3				\n\t" // Z: an even count
+	"move.w	%%ccr,(%[c])+			\n\t"
+	"subq.w	#1,%%d3				\n\t"
+	"lsr.w	#1,%%d3				\n\t"
+	"move.w	%%d3,(%[c])+			\n\t" // pairs
+	"4:					\n\t"
+	"lea	(4,%[col],%%d1.l),%[col]	\n\t"
+	"5:					\n\t"
+	"moveq	#0,%%d0				\n\t"
+	"move.b	(%[col]),%%d0			\n\t"
+	"cmp.b	#0xff,%%d0			\n\t"
+	"bne.w	1b				\n\t"
+	: [c] "+a" (c), [col] "+a" (column)
+	: [rows] "a" (ylookup), [dest] "g" (dest), [cmap] "g" (colormap),
+	  [scale] "d" (scale), [top] "g" (topscreen), [mid] "g" (texturemid),
+	  [iscale] "d" (iscale), [first] "g" (first), [last] "g" (last),
+	  [centery] "g" (centery), [width] "i" (SCREENWIDTH)
+	: "d0", "d1", "d2", "d3", "d7", "cc", "memory");
     return c;
 }
 
@@ -455,9 +507,9 @@ static inline __attribute__((always_inline)) void
 R_DrawVisSpriteColumns (const vissprite_t* vis, const patch_t* patch, const int shift)
 {
     colrec_t*			c = maskedcols;
-    const lighttable_t* const	colormap = dc_colormap;
+    const void* const		colormap = R_SHIFTCOLORMAP (dc_colormap, shift);
     const fixed_t		iscale = dc_iscale;
-    const fixed_t		texturemid = dc_texturemid;
+    const fixed_t		texturemid = dc_texturemid + FRACUNIT;
     const fixed_t		scale = spryscale;
     const fixed_t		topscreen = sprtopscreen;
     const short* const		fclip = mfloorclip;
@@ -471,7 +523,7 @@ R_DrawVisSpriteColumns (const vissprite_t* vis, const patch_t* patch, const int 
     {
 	if (c > maskedcols + MAXMASKEDCOLS - MAXCOLUMNPOSTS)
 	{
-	    R_DrawColumnsShift (maskedcols, c, shift);
+	    R_DrawLongColumnsShift (maskedcols, c, shift);
 	    c = maskedcols;
 	}
 	c = R_SetupMaskedColumn
@@ -480,7 +532,7 @@ R_DrawVisSpriteColumns (const vissprite_t* vis, const patch_t* patch, const int 
 	     x, colormap, iscale, texturemid, scale, topscreen,
 	     fclip[x], cclip[x], shift);
     }
-    R_DrawColumnsShift (maskedcols, c, shift);
+    R_DrawLongColumnsShift (maskedcols, c, shift);
     dc_x = x;
 }
 

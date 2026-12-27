@@ -55,7 +55,7 @@ printf '%s\n' "$LINES" | crlf "$R/hd/BENCH.TXT"
 
 : > "$R/hatari.cfg"
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$HATARI" --configfile "$R/hatari.cfg" \
-  --tos "$TOS" --machine tt --mmu off --monitor vga --memsize 2 --ttram 4 \
+  --tos "$TOS" --machine tt --mmu off --monitor vga --memsize 2 --ttram ${TTRAM:-16} \
   --addr24 off --cpu-exact on --data-cache on --fast-forward on \
   --confirm-quit false --fast-boot on --sound 44100 --statusbar off \
   --alert-level fatal --conout 2 --cmd-fifo "$R/fifo" --harddrive "$R/hd" \

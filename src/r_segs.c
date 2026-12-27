@@ -254,6 +254,9 @@ typedef struct
 
 static segtier_t	segtiers[3*SCREENWIDTH];
 
+// The seg's walls fit in a strip's rows: drawn without wrapping them
+static boolean		rw_longrows;
+
 // The seg's tiers t to end as columns, then drawn. A column points into a
 // cached lump, which fetching one that isn't cached can purge
 // (W_CacheLumpNum, Z_Malloc): the columns set up before such a fetch are
@@ -274,9 +277,139 @@ R_DrawSegTiers (const segtier_t* t, const segtier_t* end, const int shift)
 	    source = R_GetColumnSlow (t->tex, t->texturecolumn);
 	}
 	R_SetupColumn (c++, t->x, t->yl, t->yh, source, t->colormap,
-		       t->iscale, t->texturemid, shift);
+		       t->iscale, t->texturemid, shift, 1);
     }
     R_DrawColumnsShift (segcols, c, shift);
+}
+
+// The same from strips (texturestrips), which are made before (R_SegStrips):
+// a column's place is one sum, so that the fetch and R_SetupColumn's sums
+// come to 40 instructions a tier where they were 89 between them. The record
+// is R_SetupColumn's, but for bits of ccr the drawer doesn't look at.
+static inline __attribute__((always_inline)) void
+R_DrawStripTiersAt (const segtier_t* t, const segtier_t* end, const int shift)
+{
+    colrec_t*	c = segcols;
+    byte*	dest;
+    // a byte colormap's address, scaled, to the word (long) one's
+    const long	cmapbase = shift == 2
+	? (long)colormaps_l - 4*(long)colormaps
+	: shift ? (long)colormaps_w - 2*(long)colormaps : 0;
+    // the rows wrap at 128, or not at all
+    const long	mask = rw_longrows ? -1 : 127;
+
+    asm volatile (
+	"1:					\n\t"
+	"move.w	(%[t])+,%%d0			\n\t" // x
+	"move.w	(%[t])+,%%d1			\n\t" // yl
+	"move.w	(%[t])+,%%d2			\n\t" // yh
+	"sub.w	%%d1,%%d2			\n\t"
+	"move.w	(%[t])+,%%d3			\n\t" // tex
+	"addq.w	#1,%%d2				\n\t" // the count
+	"move.l	(%[t])+,%%d7			\n\t" // texturecolumn
+	"lsl.l	#%c[strip],%%d7			\n\t"
+	"and.l	(4,%[strips],%%d3.w*8),%%d7	\n\t"
+	"add.l	(%[strips],%%d3.w*8),%%d7	\n\t" // source
+	"move.l	(%[rows],%%d1.w*4),%[dest]	\n\t"
+	".if %c[shift] == 2			\n\t"
+	"add.w	%%d0,%%d0			\n\t"
+	"add.l	(%[cols],%%d0.w*8),%[dest]	\n\t"
+	".elseif %c[shift] == 1			\n\t"
+	"add.l	(%[cols],%%d0.w*8),%[dest]	\n\t"
+	".else					\n\t"
+	"add.l	(%[cols],%%d0.w*4),%[dest]	\n\t"
+	".endif					\n\t"
+	"btst	#0,%%d2				\n\t"
+	"beq.s	2f				\n\t"
+	"lea	(-%c[width],%[dest]),%[dest]	\n\t" // odd: a line above
+	"2:					\n\t"
+	"move.l	%[dest],(%[c])+			\n\t"
+	"move.l	%%d7,(%[c])+			\n\t"
+	"move.l	(%[t])+,%%d0			\n\t" // texturemid
+	"move.l	(%[t])+,%%d7			\n\t" // colormap
+	"move.l	(%[t])+,%%d3			\n\t" // iscale, the step
+	".if %c[shift]				\n\t"
+	"lsl.l	#%c[shift],%%d7			\n\t"
+	"add.l	%[cmapbase],%%d7		\n\t"
+	".endif					\n\t"
+	"move.l	%%d7,(%[c])+			\n\t"
+	"sub.w	%[centery],%%d1			\n\t"
+	"ext.l	%%d1				\n\t"
+	"muls.l	%%d3,%%d1			\n\t"
+	"add.l	%%d0,%%d1			\n\t" // frac
+	"add.w	%%d3,%%d1			\n\t" // X: the first step's carry
+	"swap	%%d1				\n\t"
+	"and.w	%[mask],%%d1			\n\t"
+	"swap	%%d3				\n\t"
+	"and.w	%[mask],%%d3			\n\t"
+	"move.l	%%d1,(%[c])+			\n\t" // pos
+	"move.l	%%d3,(%[c])+			\n\t" // step
+	"btst	#0,%%d2				\n\t" // Z: an even count
+	"move.w	%%ccr,(%[c])+			\n\t"
+	"subq.w	#1,%%d2				\n\t"
+	"lsr.w	#1,%%d2				\n\t"
+	"move.w	%%d2,(%[c])+			\n\t" // pairs
+	"cmp.l	%[end],%[t]			\n\t"
+	"bcs.s	1b				\n\t"
+	: [t] "+a" (t), [c] "+a" (c), [dest] "=&a" (dest)
+	: [end] "g" (end), [strips] "a" (texturestrips),
+	  [rows] "a" (ylookup), [cols] "a" (columnofs),
+	  [cmapbase] "d" (cmapbase), [centery] "d" (centery),
+	  [mask] "d" (mask),
+	  [width] "i" (SCREENWIDTH), [shift] "i" (shift),
+	  [strip] "i" (STRIPSHIFT)
+	: "d0", "d1", "d2", "d3", "d7", "cc", "memory");
+    if (rw_longrows)
+	R_DrawLongColumnsShift (segcols, c, shift);
+    else
+	R_DrawColumnsShift (segcols, c, shift);
+}
+
+// A tier's texturemid for a strip: its top row (at height top) the
+// texture's row within the first 128, STRIPTOP rows down the strip's column.
+// Says whether the tier's rows down to height bottom are all in the column.
+static inline __attribute__((always_inline)) boolean
+R_StripTier (fixed_t* texturemid, fixed_t top, fixed_t bottom)
+{
+    const int	row = (*texturemid - top) >> FRACBITS;
+
+    *texturemid += (STRIPTOP - (row & ~127)) << FRACBITS;
+    return (row & 127) + ((top - bottom) >> FRACBITS) < STRIPROWS;
+}
+
+static __attribute__((noinline)) void
+R_DrawStripTiersHigh (const segtier_t* t, const segtier_t* end)
+{
+    R_DrawStripTiersAt (t, end, 0);
+}
+
+static __attribute__((noinline)) void
+R_DrawStripTiersLow (const segtier_t* t, const segtier_t* end)
+{
+    R_DrawStripTiersAt (t, end, 1);
+}
+
+static __attribute__((noinline)) void
+R_DrawStripTiersPotato (const segtier_t* t, const segtier_t* end)
+{
+    R_DrawStripTiersAt (t, end, 2);
+}
+
+// The strips of the seg's textures, made where they aren't there. Making
+// one can purge the other: around again then.
+static inline __attribute__((always_inline)) void R_SegStrips (void)
+{
+    for (;;)
+    {
+	if (midtexture && !texturestrips[midtexture].columns)
+	    R_MakeStrip (midtexture);
+	else if (toptexture && !texturestrips[toptexture].columns)
+	    R_MakeStrip (toptexture);
+	else if (bottomtexture && !texturestrips[bottomtexture].columns)
+	    R_MakeStrip (bottomtexture);
+	else
+	    return;
+    }
 }
 
 // The seg loop in passes, each a loop of its own that mostly fits the
@@ -572,7 +705,20 @@ static inline __attribute__((always_inline)) void R_RenderSegLoopAt (const int s
 	rw_x = stopx;
 	rw_scale = (unsigned)scale0
 	    + (unsigned)(stopx - x0) * (unsigned)rw_scalestep;
-	R_DrawSegTiers (segtiers, t, shift);
+	if (texturestrips)
+	{
+	    if (t == segtiers)
+		return;
+	    R_SegStrips ();
+	    if (shift == 2)
+		R_DrawStripTiersPotato (segtiers, t);
+	    else if (shift)
+		R_DrawStripTiersLow (segtiers, t);
+	    else
+		R_DrawStripTiersHigh (segtiers, t);
+	}
+	else
+	    R_DrawSegTiers (segtiers, t, shift);
     }
 }
 
@@ -1071,6 +1217,19 @@ R_StoreWallRange
     }
 
     
+#ifdef TEXTURESTRIPS
+    if (texturestrips)
+    {
+	rw_longrows = true;
+	if (midtexture)
+	    rw_longrows = R_StripTier (&rw_midtexturemid, worldtop, worldbottom);
+	if (toptexture)
+	    rw_longrows = R_StripTier (&rw_toptexturemid, worldtop, worldhigh);
+	if (bottomtexture)
+	    rw_longrows &= R_StripTier (&rw_bottomtexturemid, worldlow, worldbottom);
+    }
+#endif
+
     // calculate incremental stepping values for texture edges
     worldtop >>= 4;
     worldbottom >>= 4;

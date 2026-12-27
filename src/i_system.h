@@ -39,6 +39,13 @@ void I_Init (void);
 // for the zone management.
 byte*	I_ZoneBase (int *size);
 
+// Called by W_InitMultipleFiles: memory to hold a WAD file in, NULL if
+// I_ZoneBase found no room for the WAD files beside the zone.
+byte*	I_AllocWad (int length);
+
+// There is memory for copies of the textures that are quicker to draw from
+boolean	I_ZoneIsBig (void);
+
 
 // Called by D_DoomLoop,
 // returns current time in tics.

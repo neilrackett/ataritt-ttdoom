@@ -17,7 +17,7 @@
 # run's log; profagg.py sums it per function.
 #
 # Environment:
-#   MACHINE  tt (default): the target TT, TOS 3.06, 2 MB ST-RAM + 4 MB
+#   MACHINE  tt (default): the target TT, TOS 3.06, 2 MB ST-RAM + 16 MB
 #            TT-RAM, VGA, cycle-exact with the data cache
 #            falcon: EmuTOS 512k ($ETOS512), VGA (or MON=rgb), 14 MB
 #            ste: TOS 1.62, 4 MB, for STDOOM (mkbuild.sh LABEL SRC stdoom)
@@ -27,7 +27,10 @@
 #   EXTRAARGS more arguments (-benchshot N, -mixtest, -c2ptest, -cacr X,
 #            -benchtics N)
 #   RAWARGS  the whole command line instead (fuzz.sh)
+#   WAD      DOOM1.WAD (default) or another in dist
 #   SIZE     the view size (screenblocks, default 10)
+#   TTRAM    the TT's TT-RAM in MB (default 16). With 4 the WAD isn't held in
+#            memory and walls are drawn without strips (r_data.h)
 #   CLOCK    the TT's CPU clock in MHz (--cpuclock: 32 by default; 16
 #            comes close to a real TT's speed)
 #   PACE     play: the tic clock's speed in percent (190: Hatari's TT runs
@@ -60,7 +63,7 @@ cp "$BENCH/bin/$LABEL.TOS" "$R/hd/$PROG"
 # ALIGN=1: the move onto a long (atari_align.c), which a benchmark build
 # only makes with this file there
 if [ -n "${ALIGN:-}" ]; then cp "$BENCH/bin/$LABEL.TOS" "$R/hd/TTALIGN.TOS"; fi
-cp "$REPO/dist/DOOM1.WAD" "$R/hd/"
+cp "$REPO/dist/${WAD:-DOOM1.WAD}" "$R/hd/"
 FAST=
 case $MODE in
   low*)  DETAIL=1 ;;
@@ -87,7 +90,7 @@ printf '%s\n' "$ARGS" > "$R/hd/ARGS.TXT"
 : > "$R/hatari.cfg"
 case $MACHINE in
   tt)     MACH="--tos $REPO/tmp/tos/tos306uk.img --machine tt --mmu off --monitor vga
-            --memsize 2 --ttram 4 --addr24 off --cpu-exact on --data-cache on
+            --memsize 2 --ttram ${TTRAM:-16} --addr24 off --cpu-exact on --data-cache on
             ${CLOCK:+--cpuclock $CLOCK}" ;;
   falcon) MACH="--tos ${ETOS512:-$REPO/tmp/tos/etos512uk.img} --machine falcon --mmu off
             --fpu none --monitor ${MON:-vga} --memsize 14 --dsp none" ;;

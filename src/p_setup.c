@@ -150,6 +150,7 @@ void P_LoadVertexes (int lump)
     {
 	li->x = SHORT(ml->x)<<FRACBITS;
 	li->y = SHORT(ml->y)<<FRACBITS;
+	li->angleframe = -1;
     }
 
     // Free buffer memory.

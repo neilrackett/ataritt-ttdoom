@@ -654,20 +654,26 @@ static inline lighttable_t** R_PlaneZLight (const visplane_t* pl)
 static inline __attribute__((always_inline)) void
 R_MakePlaneSpans (visplane_t* pl, const int plain)
 {
+    const byte*	top = &pl->top[pl->minx];
+    const byte*	bottom = &pl->bottom[pl->minx];
+    const int	stop = pl->maxx + 1;
     int		x;
-    int		stop;
+    int		t1 = 0xff;
+    int		b1 = 0;
+    int		t2;
+    int		b2;
 
-    pl->top[pl->maxx+1] = 0xff;
-    pl->top[pl->minx-1] = 0xff;
-		
-    stop = pl->maxx + 1;
+    pl->top[stop] = 0xff;
 
     for (x=pl->minx ; x<= stop ; x++)
     {
-	R_MakeSpans(x,pl->top[x-1],
-		    pl->bottom[x-1],
-		    pl->top[x],
-		    pl->bottom[x], plain);
+	t2 = *top++;
+	b2 = *bottom++;
+	// (many columns are as the one before)
+	if (t1 != t2 || b1 != b2)
+	    R_MakeSpans(x, t1, b1, t2, b2, plain);
+	t1 = t2;
+	b1 = b2;
     }
 #if defined(USEASM) && defined(__M68020__)
     if (plain)
@@ -804,7 +810,7 @@ void R_DrawPlanes (void)
 		{
 		    angle = (viewangle + xtoviewangle[x])>>ANGLETOSKYSHIFT;
 		    dc_x = x;
-		    dc_source = R_GetColumn(skytexture, angle);
+		    dc_source = (byte *)R_GetSkyColumn(skytexture, angle);
 		    colfunc ();
 		}
 	    }

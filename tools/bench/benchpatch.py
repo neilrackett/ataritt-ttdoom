@@ -16,10 +16,13 @@
 #   BENCH.TOS runs on unattended.
 # - "BENCH READS": the lumps read from the WAD while the demo was timed
 #   (Doom doesn't precache a level for a demo), which cost no emulated time
-#   under Hatari and real time on a TT.
+#   under Hatari and real time on a TT. "BENCH LOADS": those read before it,
+#   by the start-up and the level.
 # - -benchzone KB: a zone no bigger than that, as on a machine with less
 #   free memory.
 # - -benchtics N: a demo ends at tic N (default 600).
+# - -framehash (not the last argument): a line per frame with a hash of
+#   screens[0], to compare two builds' frames (framecmp.py).
 # - -playdemo NAME (real play: as many tics a frame as TryRunTics runs)
 #   ends there too, with "played N gametics in R realtics, F frames".
 #   -benchpace PCT runs the tic clock PCT% as fast: at 190, Hatari's TT has
@@ -55,6 +58,7 @@ int bench_tics = 600;		// -benchtics N: where a demo or fuzz run ends
 int bench_pace = 100;		// -benchpace PCT: the tic clock's speed
 unsigned long bench_fuzz;	// -benchfuzz SEED: generated ticcmds
 int bench_frames, bench_t0;	// frames drawn and the time since BENCH START
+int bench_framehash;		// -framehash: a hash of every frame
 """, 1)
 s = s.replace("""    myargc = argc; 
     myargv = argv; """, """    static char bench_buf[256];
@@ -93,7 +97,9 @@ s = s.replace("""    myargc = argc;
 		break;
 	    }
 	for (k = 1; k < argc - 1; k++)
-	    if (!strcmp (argv[k], "-benchtics"))
+	    if (!strcmp (argv[k], "-framehash"))
+		bench_framehash = 1;
+	    else if (!strcmp (argv[k], "-benchtics"))
 		bench_tics = atoi (argv[k + 1]);
 	    else if (!strcmp (argv[k], "-benchpace"))
 		bench_pace = atoi (argv[k + 1]);
@@ -468,7 +474,13 @@ p = root / "src/g_game.c"
 s = p.read_text()
 old = "    starttime = I_GetTime (); \n"
 assert old in s
-s = s.replace(old, old + "    { extern int bench_reads, bench_readbytes; bench_reads = bench_readbytes = 0; }\n", 1)
+s = s.replace(old, old + """    {
+	extern int bench_reads, bench_readbytes;
+	fprintf (stderr, "BENCH LOADS %d lumps, %d bytes\\n",
+		 bench_reads, bench_readbytes);
+	bench_reads = bench_readbytes = 0;
+    }
+""", 1)
 old = """	fprintf (stderr, "BENCH STATE tic %d mobjs %d rnd %d hash %08lx\\n",
 		 gametic, n, prndindex, h);
 """
@@ -627,7 +639,31 @@ p = root / "src/i_video.c"
 s = p.read_text()
 old = "void I_FinishUpdate (void)\n{\n"
 assert old in s
-s = s.replace(old, old + "    { extern int bench_frames; bench_frames++; }\n", 1)
+s = s.replace(old, """// -framehash: a line per frame, FH and the tic and a hash of screens[0]
+void bench_hashframe (void)
+{
+    extern int gametic;
+    const unsigned long *p = (const unsigned long *)screens[0];
+    unsigned long h = 0;
+    int n;
+    for (n = SCREENWIDTH * SCREENHEIGHT / 16; n--; p += 4)
+    {
+	h = h * 33 + p[0];
+	h = h * 33 + p[1];
+	h = h * 33 + p[2];
+	h = h * 33 + p[3];
+    }
+    fprintf (stderr, "FH %d %08lx\\n", gametic, h);
+}
+
+""" + old, 1)
+s = s.replace(old, old + """    {
+	extern int bench_frames, bench_framehash;
+	bench_frames++;
+	if (bench_framehash)
+	    bench_hashframe ();
+    }
+""", 1)
 p.write_text(s)
 
 # -benchpace PCT: the tic clock PCT% as fast. Hatari's TT runs TTDOOM about

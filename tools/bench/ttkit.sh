@@ -9,8 +9,8 @@
 # STATE): gcc 4.6.4 (GCC4.TTP), gcc 13 + LTO (LTO.TTP) and + PGO
 # (PGO.TTP, pgo.sh), as $BENCH/bin/tt_gcc4, tt_lto and tt_pgo; NOBUILD=1
 # takes those as they are. The kit is then run once under Hatari (TT, 2
-# MB + 4 MB TT-RAM, TOS 3.06, VGA), and each BENCH.TXT line notes the
-# realtics it gave there, which RESULTS.TXT compares the real ones with.
+# MB + 16 MB TT-RAM (TTRAM), TOS 3.06, VGA), and each BENCH.TXT line notes
+# the realtics it gave there, which RESULTS.TXT compares the real ones with.
 set -eo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
@@ -75,7 +75,7 @@ R=$BENCH/runs/ttkit
 rm -rf "$R"; mkdir -p "$R/hd"; cp "$K"/* "$R/hd/"
 : > "$R/hatari.cfg"
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$HATARI" --configfile "$R/hatari.cfg" \
-  --tos "$TOS" --machine tt --mmu off --monitor vga --memsize 2 --ttram 4 \
+  --tos "$TOS" --machine tt --mmu off --monitor vga --memsize 2 --ttram ${TTRAM:-16} \
   --addr24 off --cpu-exact on --data-cache on --fast-forward on \
   --confirm-quit false --fast-boot on --sound 44100 --statusbar off \
   --alert-level fatal --conout 2 --cmd-fifo "$R/fifo" --harddrive "$R/hd" \
