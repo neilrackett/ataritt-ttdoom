@@ -1,8 +1,10 @@
 #ifndef ATARI_C2P_H
 #define ATARI_C2P_H
 
-// An ST's screen: ST Low (4 planes, 16 colours) or ST High (1 plane, its 2)
-void init_c2p_table(int planes);
+// An ST's screen: ST Low (4 planes, 16 colours) or ST High (1 plane, its 2).
+// ste = its colours have 4 bits a channel (an STE), not 3 (an ST): ST Low's are
+// mixed for the machine.
+void init_c2p_table(int planes, int ste);
 
 // 8-plane 256-colour screen (TT Low, Falcon 8-bit): stride = bytes from one
 // picture line to the next; falcon = a Falcon (its palette registers, and

@@ -20,6 +20,7 @@
 #endif
 
 /* _MCH upper word */
+#define MACHINE_STE     1
 #define MACHINE_TT      2
 #define MACHINE_FALCON  3
 
@@ -139,6 +140,11 @@ int atari_vmode_supported(void)
 int atari_vmode_planes(void)
 {
     return planes;
+}
+
+int atari_vmode_ste(void)
+{
+    return machine == MACHINE_STE;
 }
 #endif
 

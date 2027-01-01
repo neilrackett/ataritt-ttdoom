@@ -273,6 +273,17 @@ the YM player (`atari_ym.c`) plays, as before.
   The palette is blacked out after the mode change (the desktop's colour 0
   would show the cleared screen white until Doom's first frame), and the
   C2P's palette grid diagnostic is drawn only with `-devparm`.
+- **STDOOM's 16 colours** (2027-01-01) are PLAYPAL entries (`subset_lorez`),
+  so the damage, pickup and suit palettes change them as they do Doom's 256.
+  `mix_weights_lorez` has a table for an ST and one for an STE (chosen by
+  `atari_vmode_ste()`): both cut a colour's low bits off, so the same entry
+  is another colour on each. 238 (55,35,19) is a dark brown on an STE and
+  olive (36,36,0) on an ST. Upstream's set leaned on 79, which turns olive
+  on both, and 159, which does on an STE: one or both were in 48 of the 82
+  dark colours, hence the green tint.
+  `palette-opt/mix16.c` prints the tables; its own readme says how to change
+  a colour. Judge a change by eye as well as by numbers: a mix of red and
+  green dots averages to a perfect brown, and looks like red and green dots.
 - **Memory (4 MB):** `I_ZoneBase` (both programs) reserves the ST-RAM display
   pages first (`atari_vmode_reserve`) and then caps the zone at what is free
   less `ZONE_SPARE` (128K for the WAD directory and stdio); with more than

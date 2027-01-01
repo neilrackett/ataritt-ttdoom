@@ -42,6 +42,13 @@ int atari_vmode_supported(void);
 int atari_vmode_planes(void);
 #endif
 
+/* 1 on an STE or a Mega STE, whose colours have 4 bits a channel to an ST's 3 */
+#ifdef TTDOOM
+#define atari_vmode_ste()       0
+#else
+int atari_vmode_ste(void);
+#endif
+
 /* User mode. Mxalloc for ST-RAM, which video memory and DMA sound need, on
  * any GEMDOS: an address, or for -1 bytes the largest free block. */
 long atari_alloc_st_ram(long bytes);

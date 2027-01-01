@@ -450,7 +450,7 @@ static void init_tables(void)
     } else {
         atari_try_install_default_w16();
     }
-    init_c2p_table(atari_vmode_planes());
+    init_c2p_table(atari_vmode_planes(), atari_vmode_ste());
 }
 
 /*
